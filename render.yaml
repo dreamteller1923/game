@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: huanyou-dafuweng
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: "true"
+    startCommand: python server.py
+    healthCheckPath: /health
+    envVars:
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DATA_DIR
+        value: /tmp/dafuweng

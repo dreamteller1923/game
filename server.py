@@ -1,0 +1,235 @@
+"""大富翁联机服务：仅用 Python 标准库。HTTP POST 操作 + SSE 推送。环境变量 PORT、DATA_DIR。"""
+import json, os, queue, random, re, secrets, threading, time
+from collections import defaultdict, deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse, parse_qs
+import bot
+from engine import BOARD, Game, GameError, need
+
+HERE = Path(__file__).resolve().parent
+DATA = Path(os.environ.get('DATA_DIR', HERE / 'data')); DATA.mkdir(exist_ok=True)
+PAGE = (HERE / 'static' / 'index.html').read_text().replace('/*BOARD*/[]', json.dumps(BOARD, ensure_ascii=False)).encode()
+MAX_ROOMS, MAX_STREAMS, IDLE = 60, 300, 2 * 3600
+ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+FACES = ['🐼', '🦊', '🐯', '🐸', '🐧', '🦄', '🐙', '🐲', '🐱', '🐶', '🐰', '🐷']
+EMOTES = ['😂', '😭', '😡', '👍', '🙏', '🎉', '🤡', '💰']
+BOTS = ['阿尔法', '小算盘', '钱多多', '包租婆', '铁公鸡', '赌圣']
+ROOMS, RL = {}, threading.Lock()
+streams = threading.BoundedSemaphore(MAX_STREAMS)
+
+def clean(x, n): return re.sub(r'[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]', '', str(x or '')).strip()[:n]
+
+class Room:
+    def __init__(self, code):
+        self.code = code; self.lock = threading.RLock(); self.members = []; self.host = None
+        self.opts = dict(minutes=60, aid=1); self.game = None; self.chat = []; self.subs = []
+        self.touch = time.time(); self.bot_at = 0; self.saved = 0; self.dead = False
+    def dump(self):
+        return dict(code=self.code, members=self.members, host=self.host, opts=self.opts, game=self.game and self.game.s, chat=self.chat, touch=self.touch)
+    def save(self):
+        f = DATA / f'{self.code}.json'; t = f.with_suffix('.tmp')
+        t.write_text(json.dumps(self.dump(), ensure_ascii=False)); os.chmod(t, 0o600); t.replace(f); self.saved = time.time()
+    @classmethod
+    def load(cls, d):
+        r = cls(d['code']); r.members, r.host, r.opts, r.chat, r.touch = d['members'], d['host'], d['opts'], d['chat'], d['touch']
+        r.game = Game(d['game']) if d['game'] else None
+        if r.game: r.game.s['deadline'] = time.time() + 60
+        return r
+    def by_secret(self, k): return next((m for m in self.members if k and m.get('key') and secrets.compare_digest(m['key'].encode(), k.encode())), None)
+    def online(self): return {s['mid'] for s in self.subs}
+    def push(self):
+        on = self.online()
+        v = dict(code=self.code, host=self.host, opts=self.opts, chat=self.chat, faces=FACES, emotes=EMOTES,
+                 members=[dict(id=m['id'], name=m['name'], face=m['face'], bot=m['bot'], on=m['bot'] or m['id'] in on) for m in self.members],
+                 game=self.game and self.game.view(time.time()))
+        b = json.dumps(v, ensure_ascii=False, separators=(',', ':')).encode()
+        for s in self.subs:
+            while s['q'].qsize() > 20:            # 慢客户端：丢弃旧全量状态即可
+                try: s['q'].get_nowait()
+                except queue.Empty: break
+            s['q'].put(b)
+    def add(self, name, face, is_bot=False):
+        need(len(self.members) < 6, '房间已满（最多 6 人）')
+        used = {m['face'] for m in self.members}; names = {m['name'] for m in self.members}
+        if face not in FACES or face in used: face = next(f for f in FACES if f not in used)
+        name = clean(name, 8) or '玩家'; base, k = name, 2
+        while name in names: name = f'{base[:7]}{k}'; k += 1
+        m = dict(id=secrets.token_hex(4), name=name, face=face, bot=is_bot, key=None if is_bot else secrets.token_urlsafe(24))
+        self.members.append(m); return m
+    def idx(self, mid): return next((i for i, p in enumerate(self.game.s['ps']) if p['id'] == mid), None)
+
+    def handle(self, m, a, d):
+        now = time.time(); self.touch = now; g = self.game
+        if a == 'chat':
+            t = clean(d.get('t'), 80); need(t, '说点什么吧'); self.chat = (self.chat + [dict(n=m['name'], f=m['face'], t=t)])[-40:]
+        elif a == 'emote':
+            need(d.get('e') in EMOTES, '无效表情'); need(g, '游戏还没开始'); i = self.idx(m['id'])
+            if i is not None: g.ev('emote', p=i, e=d['e'])
+        elif a in ('opts', 'addbot', 'kick', 'start', 'again'):
+            need(m['id'] == self.host, '只有房主可以操作')
+            if a == 'again':
+                need(g and g.s['phase'] == 'over', '本局还没结束'); self.game = None
+            else:
+                need(not g, '游戏已开始')
+                if a == 'opts':
+                    need(d.get('minutes') in (30, 60, 90, 0) and d.get('aid') in (0, 1, 2), '无效设置'); self.opts = dict(minutes=d['minutes'], aid=d['aid'])
+                elif a == 'addbot': self.add('🤖' + random.choice([b for b in BOTS if '🤖'+b not in {x['name'] for x in self.members}]), None, True)
+                elif a == 'kick':
+                    need(d.get('id') != self.host, '不能移除自己'); self.members = [x for x in self.members if x['id'] != d.get('id')]
+                else:
+                    need(len(self.members) >= 2, '至少 2 人，可以添加电脑'); self.game = Game.new(self.members, now=now, **self.opts); self.save()
+        elif a == 'leave':
+            if g and g.s['phase'] != 'over':
+                i = self.idx(m['id'])
+                if i is not None: g.forfeit(i, now)
+            else:
+                self.members = [x for x in self.members if x is not m]
+                if self.host == m['id']: self.host = next((x['id'] for x in self.members if not x['bot']), None)
+        else:
+            need(g, '游戏还没开始'); i = self.idx(m['id']); need(i is not None, '你是观众'); p = g.P(i)
+            if a != 'back': g.act(i, a, d, now)
+            p['miss'] = 0; p['auto'] = False
+        self.push()
+
+    def tick(self, now):
+        g = self.game
+        if not g or g.s['phase'] == 'over': return
+        s = g.s; on = self.online()
+        if not on and now - self.touch > 120: s['deadline'] = max(s['deadline'], now + 30); return   # 没人看就暂停
+        robot = lambda i: s['ps'][i]['bot'] or s['ps'][i]['auto']
+        did = False
+        if s['phase'] == 'auction':
+            x = s['auc']
+            if now >= s['deadline']: g._hammer(now); did = True
+            elif now >= max(self.bot_at, s['busy']):
+                c = [i for i in g.alive() if robot(i) and i not in x['passed'] and i != x['lead']]
+                if c: bot.step(g, random.choice(c), now); did = True
+        else:
+            i = bot.actor(g); p = s['ps'][i]
+            dl = s['trade']['dl'] if s['trade'] else s['deadline']
+            if robot(i):
+                if now >= max(self.bot_at, s['busy'] + 0.5): bot.step(g, i, now); did = True
+            elif now >= dl or (p['id'] not in on and now >= dl - 25):
+                p['miss'] += 1
+                if p['miss'] >= 2: p['auto'] = True; g.log(f"{p['name']} 暂时离开，电脑托管中")
+                if s['trade']: g.act(i, 'reject', None, now)
+                else: bot.step(g, i, now)
+                did = True
+        if did:
+            self.bot_at = now + random.uniform(0.7, 1.3); self.push()
+            if now - self.saved > 10 or s['phase'] == 'over': self.save()
+
+def loop():
+    while True:
+        time.sleep(0.2); now = time.time()
+        for r in list(ROOMS.values()):
+            try:
+                with r.lock:
+                    r.tick(now)
+                    if r.subs: r.touch = now
+                    elif now - r.touch > IDLE:
+                        with RL: ROOMS.pop(r.code, None)
+                        r.dead = True; (DATA / f'{r.code}.json').unlink(missing_ok=True)
+            except Exception as e:
+                print('tick error', r.code, repr(e), flush=True)
+                r.bot_at = now + 5
+
+class Limiter:
+    def __init__(self): self.h = defaultdict(deque); self.l = threading.Lock()
+    def ok(self, key, n, sec):
+        now = time.time()
+        with self.l:
+            if len(self.h) > 5000: self.h.clear()
+            q = self.h[key]
+            while q and q[0] < now - sec: q.popleft()
+            if len(q) >= n: return False
+            q.append(now); return True
+LIM = Limiter()
+
+class H(BaseHTTPRequestHandler):
+    timeout = 30; server_version = 'dafuweng'; sys_version = ''
+    def log_message(self, *a): pass
+    def ip(self):
+        # 只有部署在可信代理后面（TRUST_PROXY=1）才读这些头，否则客户端可伪造
+        if os.environ.get('TRUST_PROXY'):
+            x = self.headers.get('CF-Connecting-IP') or self.headers.get('X-Forwarded-For', '').split(',')[-1]
+            if x.strip(): return x.strip()
+        return self.client_address[0]
+    def send(self, code, body, ct='application/json; charset=utf-8', extra=()):
+        if not isinstance(body, bytes): body = json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(code); self.send_header('Content-Type', ct); self.send_header('Content-Length', str(len(body)))
+        self.send_header('X-Content-Type-Options', 'nosniff'); self.send_header('Cache-Control', 'no-cache')
+        for k, v in extra: self.send_header(k, v)
+        self.end_headers()
+        if self.command != 'HEAD': self.wfile.write(body)
+    def do_HEAD(self): self.do_GET()
+    def do_GET(self):
+        u = urlparse(self.path)
+        if u.path == '/':
+            return self.send(200, PAGE, 'text/html; charset=utf-8', [('Referrer-Policy', 'no-referrer'), ('X-Frame-Options', 'DENY'),
+                ('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'")])
+        if u.path == '/health': return self.send(200, dict(ok=True))
+        if u.path == '/events' and self.command == 'GET': return self.stream({k: v[0] for k, v in parse_qs(u.query).items()})
+        self.send(404, dict(err='没有这个页面'))
+    def stream(self, q):
+        r = ROOMS.get(q.get('room', '').upper()); m = r and r.by_secret(q.get('key', ''))
+        if not m: return self.send(403, dict(err='房间不存在或已失效'))
+        if not streams.acquire(blocking=False): return self.send(503, dict(err='服务器满了'))
+        s = dict(q=queue.Queue(), mid=m['id'])
+        try:
+            with r.lock:
+                if sum(x['mid'] == m['id'] for x in r.subs) >= 4: return self.send(429, dict(err='打开的页面太多'))
+                r.subs.append(s); r.push()
+            self.send_response(200); self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
+            self.send_header('Cache-Control', 'no-cache, no-transform'); self.send_header('X-Accel-Buffering', 'no'); self.end_headers()
+            while not r.dead:
+                try: b = b'data: ' + s['q'].get(timeout=15) + b'\n\n'
+                except queue.Empty: b = b': ping\n\n'
+                self.wfile.write(b); self.wfile.flush()
+        except OSError: pass
+        finally:
+            streams.release()
+            with r.lock:
+                if s in r.subs: r.subs.remove(s); r.push()
+    def do_POST(self):
+        try:
+            n = int(self.headers.get('Content-Length') or 0); need(0 < n <= 4096, '请求过大')
+            need('application/json' in self.headers.get('Content-Type', ''), '格式错误')
+            d = json.loads(self.rfile.read(n)); need(isinstance(d, dict), '格式错误')
+            need(LIM.ok(('all', self.ip()), 120, 10), '操作太快了')
+            self.send(200, self.api(self.path, d))
+        except GameError as e: self.send(400, dict(err=str(e)))
+        except (ValueError, TypeError, KeyError, AttributeError, RecursionError): self.send(400, dict(err='请求无效'))
+    def api(self, path, d):
+        if path == '/create':
+            need(LIM.ok(('new', self.ip()), 8, 600), '创建太频繁，稍后再试')
+            with RL:
+                need(len(ROOMS) < MAX_ROOMS, '房间已满，稍后再试')
+                code = next(c for c in iter(lambda: ''.join(secrets.choice(ALPHA) for _ in range(5)), None) if c not in ROOMS)
+                r = Room(code); m = r.add(d.get('name'), d.get('face')); r.host = m['id']; ROOMS[code] = r
+            return dict(room=code, key=m['key'], id=m['id'])
+        need(LIM.ok(('look', self.ip()), 40, 60) if path == '/join' else True, '尝试太频繁')
+        r = ROOMS.get(str(d.get('room', '')).upper()); need(r, '没有这个房间')
+        with r.lock:
+            if path == '/join':
+                need(not r.game, '游戏已经开始，无法加入'); m = r.add(d.get('name'), d.get('face'))
+                if not r.host: r.host = m['id']
+                r.touch = time.time(); r.push(); return dict(room=r.code, key=m['key'], id=m['id'])
+            need(path == '/act', '未知接口'); m = r.by_secret(str(d.get('key', ''))); need(m, '身份失效，请重新加入')
+            if d.get('a') == 'ping': return dict(ok=1)
+            if d.get('a') in ('chat', 'emote'): need(LIM.ok(('chat', m['id']), 8, 10), '说得太快了')
+            r.handle(m, str(d.get('a')), d); return dict(ok=1)
+
+class S(ThreadingHTTPServer):
+    daemon_threads = True; request_queue_size = 64
+    def handle_error(self, *a): pass
+
+if __name__ == '__main__':
+    for f in DATA.glob('*.json'):
+        try:
+            r = Room.load(json.loads(f.read_text())); ROOMS[r.code] = r
+        except Exception as e: print('skip', f.name, repr(e))
+    threading.Thread(target=loop, daemon=True).start()
+    port = int(os.environ.get('PORT', 8221)); print('listening', port, flush=True)
+    S((os.environ.get('HOST', '0.0.0.0'), port), H).serve_forever()
