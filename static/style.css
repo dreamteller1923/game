@@ -12,6 +12,7 @@ h1{color:#fff;text-align:center;margin:26px 0 4px;font-size:34px;letter-spacing:
 #home,#lobby{max-width:430px;margin:0 auto;padding:12px}#home>.mut,#lobby>.mut{color:#cfe3d9;text-align:center}
 #home .card,#lobby .card{margin-top:14px}
 .faces{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:10px 0}.faces button{font-size:25px;padding:4px}.faces .on{background:var(--gold)}
+.av{width:1.35em;height:1.35em;border-radius:50%;object-fit:cover;vertical-align:-.32em;background:#ddd}.pawn .av{width:100%;height:100%;display:block}.up{width:100%;margin-bottom:10px;display:flex;align-items:center;justify-content:center;gap:9px}.up.on{background:var(--gold)}.up .av{width:38px;height:38px}
 .code{font-size:40px;font-weight:800;letter-spacing:8px;text-align:center;color:var(--red)}
 .mem{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)}.mem span:first-child{font-size:25px}
 #game{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:6px;max-width:1280px;margin:auto}

@@ -46,8 +46,11 @@ python3 server.py
 | 各座位胜率（均等为 16.7%） | 14.9%–18.2% | 16.0%–17.2% |
 | 平均出局人数 | 4.6 | 3.0 |
 
+## 自定义头像
+在首页点“上传图片作为头像”，或在等待开局时点“换头像”。图片在浏览器里居中裁成 128×128 再上传，原图和照片里的位置信息不会离开设备；头像随房间保存，房间失效后一起删除。
+
 ## 开发
-- 规则测试：`python3 -m unittest test_rules`
+- 规则与头像测试：`python3 -m unittest test_rules test_avatar`
 - 平衡模拟：`python3 sim.py 1000 6 big`
 - 界面测试（需要 playwright）：`python test_ui.py 截图目录`，可用 `CHROMIUM` 指定浏览器路径
 - 前端源文件在 `static/`，启动时拼成一个网页，修改后需要重启。

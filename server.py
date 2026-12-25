@@ -3,7 +3,7 @@
 局域网：python3 server.py            云端：python3 server.py --mode cloud（或设置 PORT / TRUST_PROXY，自动识别）
 环境变量：MODE、HOST、PORT、DATA_DIR、TRUST_PROXY、MAX_ROOMS。
 """
-import argparse, gzip, ipaddress, json, os, queue, random, re, secrets, signal, socket, sys, threading, time
+import argparse, base64, gzip, hashlib, ipaddress, json, os, queue, random, re, secrets, signal, socket, sys, threading, time
 from collections import defaultdict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -31,6 +31,18 @@ streams = threading.BoundedSemaphore(MAX_STREAMS)
 
 def clean(x, n): return re.sub(r'[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]', '', str(x or '')).strip()[:n]
 
+AV_SIZE, AV_MAX = 128, 40_000      # 自定义头像：浏览器端已裁成 128×128 的 JPEG
+
+def jpeg_size(b):
+    """读取 JPEG 的宽高；不是合法 JPEG 时返回 None。只看文件头，不解码。"""
+    if b[:2] != b'\xff\xd8' or b[-2:] != b'\xff\xd9': return None
+    i = 2
+    while i + 9 <= len(b) and b[i] == 0xff:
+        n = int.from_bytes(b[i+2:i+4], 'big')
+        if b[i+1] in (0xc0, 0xc1, 0xc2): return int.from_bytes(b[i+7:i+9], 'big'), int.from_bytes(b[i+5:i+7], 'big')
+        if b[i+1] == 0xda or n < 2: return None
+        i += 2 + n
+
 class Room:
     def __init__(self, code):
         self.code = code; self.lock = threading.RLock(); self.members = []; self.host = None
@@ -53,7 +65,7 @@ class Room:
     def push(self):
         on = self.online()
         v = dict(code=self.code, host=self.host, opts=self.opts, chat=self.chat, faces=FACES, emotes=EMOTES,
-                 members=[dict(id=m['id'], name=m['name'], face=m['face'], bot=m['bot'], on=m['bot'] or m['id'] in on) for m in self.members],
+                 members=[dict(id=m['id'], name=m['name'], face=m['face'], pic=m.get('pic', {}).get('v'), bot=m['bot'], on=m['bot'] or m['id'] in on) for m in self.members],
                  game=self.game and self.game.view(time.time()))
         b = json.dumps(v, ensure_ascii=False, separators=(',', ':')).encode()
         for s in self.subs:
@@ -69,12 +81,21 @@ class Room:
         while name in names: name = f'{base[:7]}{k}'; k += 1
         m = dict(id=secrets.token_hex(4), name=name, face=face, bot=is_bot, key=None if is_bot else secrets.token_urlsafe(24))
         self.members.append(m); return m
+    def set_pic(self, m, img):
+        if not img: m.pop('pic', None)
+        else:
+            need(isinstance(img, str), '图片无效')
+            try: b = base64.b64decode(img, validate=True)
+            except ValueError: raise GameError('图片无效')
+            need(len(b) <= AV_MAX, '图片太大'); need(jpeg_size(b) == (AV_SIZE, AV_SIZE), '图片无效')
+            m['pic'] = dict(v=hashlib.sha256(b).hexdigest()[:16], b=img)
+        self.touch = time.time(); self.push()
     def idx(self, mid): return next((i for i, p in enumerate(self.game.s['ps']) if p['id'] == mid), None)
 
     def handle(self, m, a, d):
         now = time.time(); self.touch = now; g = self.game
         if a == 'chat':
-            t = clean(d.get('t'), 80); need(t, '说点什么吧'); self.chat = (self.chat + [dict(n=m['name'], f=m['face'], t=t)])[-40:]
+            t = clean(d.get('t'), 80); need(t, '说点什么吧'); self.chat = (self.chat + [dict(id=m['id'], n=m['name'], f=m['face'], t=t)])[-40:]
         elif a == 'emote':
             need(d.get('e') in EMOTES, '无效表情'); need(g, '游戏还没开始'); i = self.idx(m['id'])
             if i is not None: g.ev('emote', p=i, e=d['e'])
@@ -182,9 +203,13 @@ class H(BaseHTTPRequestHandler):
         if u.path == '/':
             gz = 'gzip' in self.headers.get('Accept-Encoding', '')
             return self.send(200, PAGE_GZ if gz else PAGE, 'text/html; charset=utf-8', [*([('Content-Encoding', 'gzip')] if gz else []), ('Vary', 'Accept-Encoding'),('Referrer-Policy', 'no-referrer'), ('X-Frame-Options', 'DENY'),
-                ('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'")])
+                ('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'")])
         if u.path == '/health': return self.send(200, dict(ok=True))
         if u.path == '/info': return self.send(200, dict(lan=LAN))
+        if u.path.startswith('/avatar/'):
+            a = u.path.split('/')[2:]; r = ROOMS.get(a[0]) if len(a) == 3 else None
+            p = r and next((m['pic'] for m in list(r.members) if m['id'] == a[1] and m.get('pic')), None)
+            if p and p['v'] == a[2]: return self.send(200, base64.b64decode(p['b']), 'image/jpeg', [('Content-Security-Policy', "default-src 'none'")])
         if u.path == '/events' and self.command == 'GET': return self.stream({k: v[0] for k, v in parse_qs(u.query).items()})
         self.send(404, dict(err='没有这个页面'))
     def stream(self, q):
@@ -209,7 +234,7 @@ class H(BaseHTTPRequestHandler):
                 if s in r.subs: r.subs.remove(s); r.push()
     def do_POST(self):
         try:
-            n = int(self.headers.get('Content-Length') or 0); need(0 < n <= 4096, '请求过大')
+            n = int(self.headers.get('Content-Length') or 0); need(0 < n <= (AV_MAX * 4 // 3 + 500 if self.path == '/avatar' else 4096), '请求过大')
             need('application/json' in self.headers.get('Content-Type', ''), '格式错误')
             d = json.loads(self.rfile.read(n)); need(isinstance(d, dict), '格式错误')
             need(LIM.ok(('all', self.ip()), 120, 10), '操作太快了')
@@ -231,7 +256,9 @@ class H(BaseHTTPRequestHandler):
                 need(not r.game, '游戏已经开始，无法加入'); m = r.add(d.get('name'), d.get('face'))
                 if not r.host: r.host = m['id']
                 r.touch = time.time(); r.push(); return dict(room=r.code, key=m['key'], id=m['id'])
-            need(path == '/act', '未知接口'); m = r.by_secret(str(d.get('key', ''))); need(m, '身份失效，请重新加入')
+            need(path in ('/act', '/avatar'), '未知接口'); m = r.by_secret(str(d.get('key', ''))); need(m, '身份失效，请重新加入')
+            if path == '/avatar':
+                need(LIM.ok(('pic', m['id']), 6, 60), '换得太快了'); r.set_pic(m, d.get('img')); return dict(ok=1)
             if d.get('a') == 'ping': return dict(ok=1)
             if d.get('a') in ('chat', 'emote'): need(LIM.ok(('chat', m['id']), 8, 10), '说得太快了')
             r.handle(m, str(d.get('a')), d); return dict(ok=1)

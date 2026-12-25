@@ -5,14 +5,24 @@ const PC=['#e5484d','#2f7de1','#1f9d57','#a34fd0','#e88a00','#0f9d9d'],IC={go:'�
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 let ME=null,V=null,ES=null,face='🐼',lastEv=-1,pos=[],q=[],busy=false,skew=0,mute=store.get('mute')==='1',dlgKind='',tr=null,ac=null,lastTurnKey='',seenOver=false,sig='';
 const FACES=['🐼','🦊','🐯','🐸','🐧','🦄','🐙','🐲','🐱','🐶','🐰','🐷'];
+// 自定义头像：mypic 是本机保存的 base64 JPEG；其他人的头像按“房间/玩家/版本”从服务器取
+let mypic=store.get('pic')||'',usePic=!!mypic&&store.get('usepic')!=='0';
+const img=s=>`<img class="av" alt="" src="${s}">`;
+function av(id,f){const m=V&&V.members.find(m=>m.id===id);return m&&m.pic?img(`/avatar/${V.code}/${m.id}/${m.pic}`):esc(f)}
+async function shrink(file){const b=await createImageBitmap(file),c=document.createElement('canvas'),s=Math.min(b.width,b.height),x=c.getContext('2d');c.width=c.height=128;x.fillStyle='#fff';x.fillRect(0,0,128,128);x.imageSmoothingQuality='high';
+ x.drawImage(b,(b.width-s)/2,(b.height-s)/2,s,s,0,0,128,128);b.close();return c.toDataURL('image/jpeg',.85).split(',')[1]}
+const sendPic=p=>post('/avatar',{room:ME.room,key:ME.key,img:p});
+$('upf').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;let p;try{p=await shrink(f)}catch(x){return toast('这张图片打不开，换一张 JPG 或 PNG 试试')}
+ mypic=p;usePic=true;store.set('pic',p);store.set('usepic','1');if(ME)try{await sendPic(p);toast('头像已更新')}catch(x){toast(x.message)}else home()};
+$('upb').onclick=()=>{if(mypic&&!usePic){usePic=true;store.set('usepic','1');home()}else $('upf').click()};
 function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',2600)}
 function beep(f,d=.09,ty='triangle',w=0){if(mute)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+w;o.type=ty;o.frequency.value=f;g.gain.setValueAtTime(.12,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d)}catch(e){}}
 async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw Error(j.err||'服务器没有响应');return j}
 async function act(a,d={}){try{await post('/act',{room:ME.room,key:ME.key,a,...d});return true}catch(e){toast(e.message);return false}}
 function show(w){for(const i of['home','lobby','game'])$(i).hidden=i!==w}
-function home(){show('home');$('faces').innerHTML=FACES.map(f=>`<button data-f="${f}" class="${f===face?'on':''}">${f}</button>`).join('')}
-$('faces').onclick=e=>{const f=e.target.dataset.f;if(f){face=f;home()}};
-async function enter(u,room){const n=$('nm').value.trim();if(!n)return toast('先起个昵称吧');store.set('nm',n);try{ME=await post(u,{name:n,face,room});store.set('me:'+ME.room,JSON.stringify(ME));history.replaceState(0,'','#'+ME.room);connect()}catch(e){toast(e.message)}}
+function home(){show('home');$('faces').innerHTML=FACES.map(f=>`<button data-f="${f}" class="${f===face&&!usePic?'on':''}">${f}</button>`).join('');$('upb').className='up'+(usePic?' on':'');$('upb').innerHTML=mypic?img('data:image/jpeg;base64,'+mypic)+(usePic?'正在使用我的图片 · 点击更换':'使用我的图片'):'📷 上传图片作为头像'}
+$('faces').onclick=e=>{const f=e.target.dataset.f;if(f){face=f;usePic=false;store.set('usepic','0');home()}};
+async function enter(u,room){const n=$('nm').value.trim();if(!n)return toast('先起个昵称吧');store.set('nm',n);try{ME=await post(u,{name:n,face,room});store.set('me:'+ME.room,JSON.stringify(ME));if(usePic)try{await sendPic(mypic)}catch(e){toast('头像上传失败：'+e.message)}history.replaceState(0,'','#'+ME.room);connect()}catch(e){toast(e.message)}}
 $('mk').onclick=()=>enter('/create');$('jn').onclick=()=>enter('/join',$('cd').value.trim().toUpperCase());
 function connect(){if(ES)ES.close();lastEv=-1;q=[];const es=ES=new EventSource(`/events?room=${ME.room}&key=${encodeURIComponent(ME.key)}`);let got=false;
  es.onmessage=e=>{got=true;q.push(JSON.parse(e.data));pump()};
@@ -72,7 +82,7 @@ function dice(d,roll){[...$('dice').children].forEach((e,k)=>{if(!roll&&e._d===d
 function stage(t,h=''){const e=$('stage'),k=t===null?'':t+h;if(e._k===k)return;e._k=k;e.style.display='none';if(t===null)return;const b=BOARD[t];e.style.setProperty('--g',GC[b.g]||'');e.innerHTML=ART.svg(b.n)+`<div>${b.n}<small>${h}</small></div>`;void e.offsetWidth;e.style.display='flex'}
 function say(t){$('say').textContent=t}
 function tokens(){const g=V.game,by={};let h=$('toks');g.ps.forEach((p,i)=>{let e=$('k'+i);if(!e){e=document.createElement('div');e.className='tok';e.id='k'+i;e.innerHTML='<div class="pawn"></div>';e.style.setProperty('--o',PC[i]);h.append(e)}
-  e.firstChild.textContent=p.face;e.hidden=p.out;e.classList.toggle('cur',g.turn===i&&g.phase!=='over');e.classList.toggle('jail',!!p.jail&&pos[i]===S);if(p.out)return;(by[pos[i]]=by[pos[i]]||[]).push(e)});
+  const f=av(p.id,p.face);if(e._f!==f)e.firstChild.innerHTML=e._f=f;e.hidden=p.out;e.classList.toggle('cur',g.turn===i&&g.phase!=='over');e.classList.toggle('jail',!!p.jail&&pos[i]===S);if(p.out)return;(by[pos[i]]=by[pos[i]]||[]).push(e)});
  while($('k'+g.ps.length))$('k'+g.ps.length).remove();
  const u=100/(S-1+3.7);for(const t in by){const[x,y]=xy(+t),a=by[t],n=a.length,s=side(+t),co=!(t%S),v=s==='b'||s==='u';
   // 多人同格：沿格子的长边排两列，角落格更宽松
@@ -82,14 +92,14 @@ function float(p,t,c,s){const[x,y]=xy(pos[p]||0),e=put('fl',Math.min(84,Math.max
 let shown={};
 function count(g){g.ps.forEach((p,i)=>{const e=$('c'+i),k=V.code+g.start+i,a=shown[k]??p.cash,b=p.cash;shown[k]=b;if(a===b||CALM||document.hidden)return;const t0=performance.now(),pl=e.closest('.pl');pl.classList.add(b>a?'up':'dn');const f=t=>{if(!e.isConnected)return;const k=Math.min(1,(t-t0)/500);e.textContent='¥'+Math.round(a+(b-a)*k);k<1?requestAnimationFrame(f):pl.classList.remove('up','dn')};f(t0)})}
 const mi=()=>V.game.ps.findIndex(p=>p.id===ME.id);
-function lobby(){const host=V.host===ME.id;$('lc').textContent=V.code;$('ms').innerHTML=V.members.map(m=>`<div class="mem"><span>${m.face}</span><b>${esc(m.name)}</b><span class="mut sp">${m.id===V.host?'房主':m.bot?'电脑':m.on?'':'离线'}</span>${host&&m.id!==ME.id?`<button class="s" data-k="${m.id}">移除</button>`:''}</div>`).join('');
+function lobby(){const host=V.host===ME.id;$('lc').textContent=V.code;$('ms').innerHTML=V.members.map(m=>`<div class="mem"><span>${av(m.id,m.face)}</span><b>${esc(m.name)}</b><span class="mut sp">${m.id===V.host?'房主':m.bot?'电脑':m.on?'':'离线'}</span>${m.id===ME.id?'<button class="s" data-pic="1">换头像</button>':''}${host&&m.id!==ME.id?`<button class="s" data-k="${m.id}">移除</button>`:''}</div>`).join('');
  if(!V.members.some(m=>m.id===ME.id)){toast('你已被移出房间');return leave()}
  $('ab').hidden=!host||V.members.length>=6;$('om').value=V.opts.minutes;$('oa').value=V.opts.aid;$('op').value=V.opts.map;$('om').disabled=$('oa').disabled=$('op').disabled=!host;$('mn').textContent=`${V.members.length}/6 人 · 将使用${MAPS[V.opts.map]?MAPS[V.opts.map].n:MAPS[V.members.length>=4?'big':'std'].n}`;$('go').disabled=!host||V.members.length<2;$('go').textContent=host?'开始游戏':'等房主开始';
  $('oh').textContent=['骰子完全随机，无任何补助。','骰子始终公平。只照顾明显落后的最后一名（5 人以上为最后两名）：过起点多领 50，租金减 10%，可领走全部公益金。','骰子始终公平。落后的最后一名（5 人以上为最后两名）：过起点多领 100，租金减 25%，可领走全部公益金。两人局力度会偏大。'][V.opts.aid]}
 // 用 localhost 打开时，发给朋友的链接要换成局域网地址
 const isLocal=/^(localhost|127\.|\[::1\])/.test(location.hostname),base=()=>isLocal&&lanUrl?lanUrl:location.origin;
 fetch('/info').then(r=>r.json()).then(j=>{if(j.lan&&j.lan[0]){lanUrl=j.lan[0];$('lan').hidden=false;$('lan').textContent='同一 Wi-Fi 的朋友可直接打开 '+(isLocal?j.lan.join(' 或 '):location.origin)}}).catch(()=>{});
-$('ms').onclick=e=>{const k=e.target.dataset.k;if(k)act('kick',{id:k})};$('ab').onclick=()=>act('addbot');$('go').onclick=()=>act('start');
+$('ms').onclick=e=>{if(e.target.dataset.pic)$('upf').click();const k=e.target.dataset.k;if(k)act('kick',{id:k})};$('ab').onclick=()=>act('addbot');$('go').onclick=()=>act('start');
 $('om').onchange=$('oa').onchange=$('op').onchange=()=>act('opts',{minutes:+$('om').value,aid:+$('oa').value,map:$('op').value});
 $('cp').onclick=async()=>{const u=base()+'/#'+ME.room;try{await navigator.clipboard.writeText(u);toast('已复制，发给朋友吧')}catch(e){prompt('复制这个链接',u)}};
 function leave(){if(ES)ES.close();ES=null;if(ME&&!(V&&V.game&&V.game.phase!=='over'))store.del('me:'+ME.room);ME=V=null;history.replaceState(0,'',location.pathname);home()}
@@ -99,9 +109,9 @@ function render(){const g=V.game,me=mi();tokens();
   const h=(b.k==='street'?`<div class="bar">${r.h===5?ART.svg('hotel','ht'):ART.svg('house').repeat(r.h)}</div>`:'')+ART.svg(b.n,'art')+nm+(r&&r.o>=0?`<div class="ow" style="--o:${PC[r.o]}"></div>`:'');
   if(e._h!==h){e.innerHTML=h;e._h=h}e.classList.toggle('m',!!(r&&r.m));const pn=$('pin'+i);if(pn){pn.firstChild.setAttribute('fill',r.o>=0?PC[r.o]:'#fff');pn.classList.toggle('own',r.o>=0)}e.classList.toggle('hi',i===g.buy||!!(g.auc&&g.auc.t===i))});
  if(g.auc)stage(g.auc.t,`🔨 当前 ¥${g.auc.bid}`);else if(g.buy!==null)stage(g.buy,`地价 ¥${BOARD[g.buy].price}`);else stage(null);
- if(g.dice)dice(g.dice);const cur=g.ps[g.turn];say(g.phase==='over'?'游戏结束':`${cur.face} ${cur.name} 的回合`);
- $('pls').innerHTML=g.ps.map((p,i)=>`<button class="pl ${i===g.turn?'cur':''} ${p.out?'out':''}" data-p="${i}" style="border-color:${PC[i]}"><b>${p.face} ${esc(p.name)}</b>${i===me?' <span class="mut">我</span>':''} ${g.weak.includes(i)?'🌱':''}${p.jail?'🚔':''}${p.cards?'🔑':''}${p.auto&&!p.out?'💤':''}${p.re&&!p.out?'🛟':''}<div><span class="c" id="c${i}">¥${p.cash}</span> <span class="mut">总 ${p.net}</span></div><div class="own">${p.out?'已破产':BOARD.map((b,t)=>g.pr[t]&&g.pr[t].o===i?`<i style="background:${GC[b.g]};${g.pr[t].m?'opacity:.3':''}"></i>`:'').join('')}</div></button>`).join('');count(g);
- const l=[...g.log.slice(-60).map(t=>`<div>${esc(t)}</div>`)].reverse().join(''),ch=V.chat.slice(-6).map(c=>`<div>💬 <b>${c.f} ${esc(c.n)}</b>：${esc(c.t)}</div>`).reverse().join('');$('log').innerHTML=ch+l;
+ if(g.dice)dice(g.dice);const cur=g.ps[g.turn];say(g.phase==='over'?'游戏结束':`${cur.name} 的回合`);
+ $('pls').innerHTML=g.ps.map((p,i)=>`<button class="pl ${i===g.turn?'cur':''} ${p.out?'out':''}" data-p="${i}" style="border-color:${PC[i]}"><b>${av(p.id,p.face)} ${esc(p.name)}</b>${i===me?' <span class="mut">我</span>':''} ${g.weak.includes(i)?'🌱':''}${p.jail?'🚔':''}${p.cards?'🔑':''}${p.auto&&!p.out?'💤':''}${p.re&&!p.out?'🛟':''}<div><span class="c" id="c${i}">¥${p.cash}</span> <span class="mut">总 ${p.net}</span></div><div class="own">${p.out?'已破产':BOARD.map((b,t)=>g.pr[t]&&g.pr[t].o===i?`<i style="background:${GC[b.g]};${g.pr[t].m?'opacity:.3':''}"></i>`:'').join('')}</div></button>`).join('');count(g);
+ const l=[...g.log.slice(-60).map(t=>`<div>${esc(t)}</div>`)].reverse().join(''),ch=V.chat.slice(-6).map(c=>`<div>💬 <b>${av(c.id,c.f)} ${esc(c.n)}</b>：${esc(c.t)}</div>`).reverse().join('');$('log').innerHTML=ch+l;
  if(!$('em').children.length)$('em').innerHTML=V.emotes.map(e=>`<button class="s" data-e="${e}">${e}</button>`).join('');
  const key=g.turn+'-'+g.round;if(g.turn===me&&key!==lastTurnKey&&g.phase==='roll'){beep(784,.12);beep(988,.18,'triangle',.12);{const b=put('',0,0);b.id='turn';b.style.cssText='--o:'+PC[me];b.textContent='轮到你了';gone(b,1400)}if(navigator.vibrate)try{navigator.vibrate(80)}catch(e){}}lastTurnKey=key;
  panel();if(dlgKind==='tile')tile(dlgKind_t);
@@ -140,7 +150,7 @@ function tile(i){dlgKind_t=i;const b=BOARD[i],g=V.game,r=g.pr[i],me=mi();if(!r)r
   if(g.phase!=='debt'){if(b.k==='street'&&all&&r.h<5&&!r.m)bt+=c('build','盖房 -'+b.cost);if(r.m)bt+=c('unmort','赎回 -'+Math.floor(b.price*55/100))}if(r.h)bt+=c('sell','卖房 +'+b.cost/2);if(!r.m&&!r.h)bt+=c('mort','抵押 +'+b.price/2);bt+='</div>'}
  open_('tile',`<div style="background:linear-gradient(#fff0,color-mix(in srgb,${GC[b.g]} 30%,#fff));border-bottom:10px solid ${GC[b.g]};border-radius:12px;margin-bottom:8px">${ART.svg(b.n,'big')}</div><h3>${b.n} <span class="mut">¥${b.price}${b.cost?' · 盖房 '+b.cost:''}</span></h3><p class="mut">${r.o<0?'无主':'归 '+esc(g.ps[r.o].name)}${r.m?' · 已抵押，不收租':''}</p><table>${rows.map(x=>`<tr class="${x[2]?'on':''}"><td>${x[0]}</td><td>${x[1]}</td></tr>`).join('')}</table>${bt}${X}`)}
 $('dlg').addEventListener('click',e=>{const m=e.target.dataset.m,t=e.target.dataset.o;if(m)act(m,{t:dlgKind_t});if(t)tile(+t);if(e.target.dataset.tp)trade(+e.target.dataset.tp)});
-function person(i){const g=V.game,p=g.ps[i],me=mi();open_('person',`<h3>${p.face} ${esc(p.name)}</h3><div>现金 ¥${p.cash} · 总资产 ¥${p.net} · 出狱卡 ${p.cards} · ${p.re?'🛟 还有一次再起机会':'已无再起机会'}</div><div class="mut">累计收租 ${p.st.rin} · 付租 ${p.st.rout} · 获得扶弱 ${p.st.aid}</div><div class="chips" style="margin-top:10px">${BOARD.map((b,t)=>g.pr[t]&&g.pr[t].o===i?`<button data-o="${t}" style="border-color:${GC[b.g]}">${b.n}${g.pr[t].h===5?'🏨':'🏠'.repeat(g.pr[t].h)}${g.pr[t].m?'（抵押）':''}</button>`:'').join('')||'还没有地产'}</div>${i!==me&&me>=0&&g.turn===me&&['roll','end'].includes(g.phase)&&!p.out?`<button class="g" data-tp="${i}">和TA交易</button>`:''}${X}`)}
+function person(i){const g=V.game,p=g.ps[i],me=mi();open_('person',`<h3>${av(p.id,p.face)} ${esc(p.name)}</h3><div>现金 ¥${p.cash} · 总资产 ¥${p.net} · 出狱卡 ${p.cards} · ${p.re?'🛟 还有一次再起机会':'已无再起机会'}</div><div class="mut">累计收租 ${p.st.rin} · 付租 ${p.st.rout} · 获得扶弱 ${p.st.aid}</div><div class="chips" style="margin-top:10px">${BOARD.map((b,t)=>g.pr[t]&&g.pr[t].o===i?`<button data-o="${t}" style="border-color:${GC[b.g]}">${b.n}${g.pr[t].h===5?'🏨':'🏠'.repeat(g.pr[t].h)}${g.pr[t].m?'（抵押）':''}</button>`:'').join('')||'还没有地产'}</div>${i!==me&&me>=0&&g.turn===me&&['roll','end'].includes(g.phase)&&!p.out?`<button class="g" data-tp="${i}">和TA交易</button>`:''}${X}`)}
 function trade(to){const g=V.game,me=mi(),o=g.ps.map((p,i)=>i).filter(i=>i!==me&&!g.ps[i].out);if(!tr||to!==undefined||!o.includes(tr.to))tr={to:to??o[0],give:[],get:[],cash:0};drawTrade()}
 function drawTrade(){const g=V.game,me=mi(),free=t=>BOARD[t].k!=='street'||!BOARD.some((b,x)=>b.g===BOARD[t].g&&g.pr[x].h);tr.give=tr.give.filter(t=>g.pr[t].o===me);tr.get=tr.get.filter(t=>g.pr[t].o===tr.to);
  const ch=(o,k)=>BOARD.map((b,t)=>g.pr[t]&&g.pr[t].o===o&&free(t)?`<button data-c="${k}" data-i="${t}" class="${tr[k].includes(t)?'on':''}" style="border-color:${GC[b.g]}">${b.n}${g.pr[t].m?'(押)':''}</button>`:'').join('')||'<span class="mut">没有可交易的地</span>';
@@ -149,7 +159,7 @@ function drawTrade(){const g=V.game,me=mi(),free=t=>BOARD[t].k!=='street'||!BOAR
  const keep=()=>tr.cash=(Math.floor(Math.abs(+$('tc').value))||0)*+$('tdir').value;$('to').onchange=e=>{trade(+e.target.value)};$('dlg').querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{keep();const a=tr[b.dataset.c],i=+b.dataset.i;a.includes(i)?a.splice(a.indexOf(i),1):a.push(i);drawTrade()});
  $('ts').onclick=async()=>{keep();if(await act('trade',tr)){tr=null;close_()}}}
 function over(){const g=V.game,o=g.ps.map((p,i)=>i).sort((a,b)=>g.ps[a].rank-g.ps[b].rank);const cnt=[0,0,0,0,0,0];g.dice_log.forEach(d=>{cnt[d[2]-1]++;cnt[d[3]-1]++});
- open_('over',`<h3>🏆 ${esc(g.ps[g.over.win].name)} 是大富翁！</h3><table>${o.map(i=>`<tr><td>${['🥇','🥈','🥉'][g.ps[i].rank-1]||g.ps[i].rank} ${g.ps[i].face} ${esc(g.ps[i].name)}</td><td>${g.ps[i].out?'破产':'¥'+g.ps[i].net}</td></tr>`).join('')}</table><h3 style="margin-top:14px">本局称号</h3>${g.over.aw.map(a=>`<div>${a.ic} <b>${a.t}</b>：${esc(g.ps[a.p].name)}（${a.v}）</div>`).join('')}
+ open_('over',`<h3>🏆 ${esc(g.ps[g.over.win].name)} 是大富翁！</h3><table>${o.map(i=>`<tr><td>${['🥇','🥈','🥉'][g.ps[i].rank-1]||g.ps[i].rank} ${av(g.ps[i].id,g.ps[i].face)} ${esc(g.ps[i].name)}</td><td>${g.ps[i].out?'破产':'¥'+g.ps[i].net}</td></tr>`).join('')}</table><h3 style="margin-top:14px">本局称号</h3>${g.over.aw.map(a=>`<div>${a.ic} <b>${a.t}</b>：${esc(g.ps[a.p].name)}（${a.v}）</div>`).join('')}
  <details style="margin-top:12px"><summary>骰子公平核对</summary><p class="mut">1–6 点出现次数：${cnt.join(' / ')}</p><p class="mut" style="word-break:break-all">开局公布的指纹：${g.commit}<br>种子：${g.seed}</p><button class="s" id="vf">在本机核对每次掷骰</button><p id="vr"></p></details>${X}`);$('vf').onclick=verify}
 // 局域网 http 页面没有 crypto.subtle，所以自带一份 SHA-256
 function sha256(m){const K=[],H=[],R=(x,n)=>x>>>n|x<<32-n,fr=x=>(x-Math.floor(x))*2**32|0;for(let n=2;K.length<64;n++){let ok=1;for(let i=2;i*i<=n;i++)if(n%i===0)ok=0;if(ok){if(H.length<8)H.push(fr(Math.sqrt(n)));K.push(fr(Math.cbrt(n)))}}
