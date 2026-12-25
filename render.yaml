@@ -8,6 +8,8 @@ services:
     startCommand: python server.py
     healthCheckPath: /health
     envVars:
+      - key: MODE
+        value: cloud
       - key: TRUST_PROXY
         value: "1"
       - key: DATA_DIR

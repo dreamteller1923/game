@@ -1,54 +1,76 @@
 """大富翁规则引擎：纯逻辑，状态是可 JSON 化的 dict，时间由外部传入（便于模拟）。"""
-import hashlib, hmac, secrets
+import hashlib, hmac, re, secrets
 
 def _st(name, g, price, rents, cost):
     return dict(k='street', n=name, g=g, price=price, rent=rents, cost=cost)
 def _rr(name): return dict(k='rail', n=name, g='R', price=200)
 def _ut(name): return dict(k='util', n=name, g='U', price=150)
 
-BOARD = [
- dict(k='go', n='起点'), _st('西宁','A',60,[2,10,30,90,160,250],50), dict(k='chest', n='命运'),
- _st('银川','A',60,[4,20,60,180,320,450],50), dict(k='tax', n='所得税', amt=200), _rr('北站'),
- _st('贵阳','B',100,[6,30,90,270,400,550],50), dict(k='chance', n='机会'),
- _st('南昌','B',100,[6,30,90,270,400,550],50), _st('昆明','B',120,[8,40,100,300,450,600],50),
- dict(k='jail', n='监狱'), _st('长春','C',140,[10,50,150,450,625,750],100), _ut('电网'),
- _st('沈阳','C',140,[10,50,150,450,625,750],100), _st('大连','C',160,[12,60,180,500,700,900],100), _rr('东站'),
- _st('济南','D',180,[14,70,200,550,750,950],100), dict(k='chest', n='命运'),
- _st('郑州','D',180,[14,70,200,550,750,950],100), _st('青岛','D',200,[16,80,220,600,800,1000],100),
- dict(k='park', n='公益站'), _st('长沙','E',220,[18,90,250,700,875,1050],150), dict(k='chance', n='机会'),
- _st('武汉','E',220,[18,90,250,700,875,1050],150), _st('西安','E',240,[20,100,300,750,925,1100],150), _rr('南站'),
- _st('重庆','F',260,[22,110,330,800,975,1150],150), _st('成都','F',260,[22,110,330,800,975,1150],150), _ut('水务'),
- _st('苏州','F',280,[24,120,360,850,1025,1200],150), dict(k='gojail', n='入狱'),
- _st('南京','G',300,[26,130,390,900,1100,1275],200), _st('杭州','G',300,[26,130,390,900,1100,1275],200),
- dict(k='chest', n='命运'), _st('深圳','G',320,[28,150,450,1000,1200,1400],200), _rr('西站'),
- dict(k='chance', n='机会'), _st('上海','H',350,[35,175,500,1100,1300,1500],200), dict(k='tax', n='奢侈税', amt=100),
- _st('北京','H',400,[50,200,600,1400,1700,2000],200),
-]
-GROUPS = {}
-for _i, _t in enumerate(BOARD):
-    if 'g' in _t: GROUPS.setdefault(_t['g'], []).append(_i)
+# 街道租金表：地价 → [空地, 1~4 栋房, 酒店]
+RENT = {60: [2,10,30,90,160,250], 80: [6,30,80,220,380,520], 100: [6,30,90,270,400,550], 120: [8,40,100,300,450,600],
+        140: [10,50,150,450,625,750], 160: [12,60,180,500,700,900], 180: [14,70,200,550,750,950], 200: [16,80,220,600,800,1000],
+        220: [18,90,250,700,875,1050], 240: [20,100,300,750,925,1100], 260: [22,110,330,800,975,1150], 280: [24,120,360,850,1025,1200],
+        300: [26,130,390,900,1100,1275], 320: [28,150,450,1000,1200,1400], 350: [35,175,500,1100,1300,1500], 400: [50,200,600,1400,1700,2000]}
+SPECIAL = {'起点': dict(k='go'), '监狱': dict(k='jail'), '公益站': dict(k='park'), '入狱': dict(k='gojail'), '机会': dict(k='chance'),
+           '命运': dict(k='chest'), '红包雨': dict(k='gift'), '所得税': dict(k='tax', amt=200), '奢侈税': dict(k='tax', amt=100)}
+
+def _board(groups, sides):
+    """groups: 'A 盖房价 城市地价 …'；sides: 四条边，每条以角落格开头。"""
+    st = {}
+    for line in groups:
+        g, cost, *cs = line.split()
+        for c in cs:
+            n, price = re.fullmatch(r'(\D+)(\d+)', c).groups(); st[n] = _st(n, g, int(price), RENT[int(price)], int(cost))
+    if '内罗毕' in st: st['内罗毕']['rent'] = [4,20,60,180,320,450]      # 同价但租金略高
+    out = []
+    for n in ' '.join(sides).split():
+        if n in st: out.append(st[n])
+        elif n in SPECIAL: out.append(dict(SPECIAL[n], n=n))
+        else: out.append(_rr(n) if n in ('机场', '高铁', '邮轮', '热气球') else _ut(n))
+    return out
+
+MAPS = {
+ # 标准地图 40 格，适合 2–3 人
+ 'std': dict(n='标准地图', go=200, util=[4, 10], board=_board(
+    ['A 50 开罗60 内罗毕60', 'B 50 新德里100 曼谷100 吉隆坡120', 'C 100 利马140 里约140 哈瓦那160', 'D 100 莫斯科180 柏林180 罗马200',
+     'E 150 奥克兰220 夏威夷220 悉尼240', 'F 150 新加坡260 迪拜260 东京280', 'G 200 伦敦300 巴黎300 上海320', 'H 200 北京350 纽约400'],
+    ['起点 开罗 命运 内罗毕 所得税 机场 新德里 机会 曼谷 吉隆坡', '监狱 利马 电网 里约 哈瓦那 高铁 莫斯科 命运 柏林 罗马',
+     '公益站 奥克兰 机会 夏威夷 悉尼 邮轮 新加坡 迪拜 水务 东京', '入狱 伦敦 巴黎 命运 上海 热气球 机会 北京 奢侈税 纽约'])),
+ # 环游地图 52 格，适合 4–6 人：多两组城市、一项公用事业和两处红包雨
+ 'big': dict(n='环游地图', go=250, util=[4, 10, 16], board=_board(
+    ['A 50 开罗60 内罗毕60 开普敦80', 'B 50 新德里100 曼谷100 吉隆坡120', 'C 100 利马140 里约140 哈瓦那160', 'I 100 雅典160 里斯本160 威尼斯180',
+     'D 100 莫斯科180 柏林180 罗马200', 'E 150 奥克兰220 夏威夷220 悉尼240', 'J 150 多伦多240 洛杉矶240 旧金山260', 'F 150 新加坡260 迪拜260 东京280',
+     'G 200 伦敦300 巴黎300 上海320', 'H 200 北京350 纽约400'],
+    ['起点 开罗 命运 内罗毕 开普敦 所得税 机场 新德里 机会 曼谷 吉隆坡 红包雨 利马', '监狱 里约 电网 哈瓦那 雅典 命运 高铁 里斯本 威尼斯 机会 莫斯科 柏林 罗马',
+     '公益站 奥克兰 机会 夏威夷 悉尼 邮轮 多伦多 洛杉矶 水务 旧金山 新加坡 迪拜 东京', '入狱 伦敦 巴黎 命运 上海 热气球 红包雨 通信 机会 北京 命运 纽约 奢侈税']))}
+for _m in MAPS.values():
+    _m['groups'] = {}
+    for _i, _t in enumerate(_m['board']):
+        if 'g' in _t: _m['groups'].setdefault(_t['g'], []).append(_i)
+def pick_map(m, n): return m if m in MAPS else ('big' if n >= 4 else 'std')
 
 # (文案, 类型, 数值)
 CHANCE = [
- ('高铁票抢到了！直达起点', 'goto', 0), ('公司派你去北京出差', 'goto', 39), ('去西安吃一碗泡馍', 'goto', 24),
- ('去长春看雪', 'goto', 11), ('赶火车：前往北站', 'goto', 5), ('导航出错，后退 3 格', 'back', 3),
+ ('环球机票抢到了！直达起点', 'goto', '起点'), ('公司派你去纽约出差', 'goto', '纽约'), ('去悉尼听一场歌剧', 'goto', '悉尼'),
+ ('去利马和羊驼合影', 'goto', '利马'), ('赶飞机：前往机场', 'goto', '机场'), ('导航出错，后退 3 格', 'back', 3),
  ('开车玩手机，直接入狱', 'jail', 0), ('获得一张出狱卡', 'card', 0), ('年终奖到账', 'cash', 150),
  ('闲置转卖，小赚一笔', 'cash', 50), ('超速罚款', 'cash', -15), ('手滑买了全套露营装备', 'cash', -80),
- ('房屋大修：每栋房 25，每座酒店 100', 'repair', (25, 100)), ('你请客！给每位玩家 25', 'each', -25),
+ ('房屋大修：每栋房 25，每座酒店 100', 'repair', (25, 100)), ('你请客！共花 75，其他玩家平分', 'each', -75),
  ('转发锦鲤成功', 'cash', 100), ('手机掉进火锅里', 'cash', -60)]
 CHEST = [
- ('回到起点，重新出发', 'goto', 0), ('银行算错账，多给了你', 'cash', 200), ('体检费', 'cash', -50),
+ ('回到起点，重新出发', 'goto', '起点'), ('银行算错账，多给了你', 'cash', 200), ('体检费', 'cash', -50),
  ('基金居然涨了', 'cash', 50), ('获得一张出狱卡', 'card', 0), ('冒充专家被抓，入狱', 'jail', 0),
- ('今天你生日！每位玩家送你 20', 'each', 20), ('退税到账', 'cash', 20), ('论文获奖', 'cash', 100),
+ ('今天你生日！大家凑份子送你 60', 'each', 60), ('退税到账', 'cash', 20), ('论文获奖', 'cash', 100),
  ('保险到期返还', 'cash', 100), ('交学费', 'cash', -100), ('健身卡办了没去', 'cash', -50),
  ('外婆塞给你一个红包', 'cash', 88), ('街道改造：每栋房 40，每座酒店 115', 'repair', (40, 115)),
  ('捡到钱包归还，获得感谢金', 'cash', 25), ('继承远房亲戚的遗产', 'cash', 100)]
 
-# 扶弱：只作用于总资产最低、且低于平均值 thr 的那一位（第 4 轮起）
+# 扶弱：只作用于总资产最低、且低于平均值 thr 的那一位（第 4 轮起；5 人以上时为最低的两位）
 AID = {0: dict(go=0, off=0.0, park=0.5, thr=0), 1: dict(go=50, off=0.10, park=1.0, thr=0.8),
        2: dict(go=100, off=0.25, park=1.0, thr=0.9)}
 T = dict(roll=45, buy=40, end=45, debt=90, trade=45, auc0=14, auc=8)
-SEAT_BONUS = 20
+SEAT_BONUS = 50      # 由 sim.py 校准： 每晚一位出手多给的开局现金
+RESTART = 600        # 每人一次“东山再起”的重启资金
 
 class GameError(Exception): pass
 
@@ -56,20 +78,24 @@ def need(c, msg):
     if not c: raise GameError(msg)
 
 class Game:
-    def __init__(self, s): self.s = s
+    def __init__(self, s):
+        s.setdefault('map', 'std'); self.s = s; self.M = MAPS[s['map']]; self.B = self.M['board']; self.G = self.M['groups']
+        for p in s['ps']: p.setdefault('re', 1)      # 兼容旧存档
 
     @classmethod
-    def new(cls, players, minutes=60, aid=1, now=0.0, seed=None, seat_bonus=SEAT_BONUS):
+    def new(cls, players, minutes=60, aid=1, now=0.0, seed=None, seat_bonus=None, map='auto', restart=1):
+        if seat_bonus is None: seat_bonus = SEAT_BONUS
+        map = pick_map(map, len(players))
         seed = seed or secrets.token_hex(32)
         g = cls(dict(seed=seed, commit=hashlib.sha256(seed.encode()).hexdigest(), ctr=0, dice_log=[],
             minutes=minutes, aid=aid, start=now, end_at=now + minutes*60 if minutes else 0, round=1, turn=0, phase='roll',
             dice=None, dbl=0, again=False, debts=[], pend=0, auc=None, trade=None, tn=0, nag={}, pool=0, buy=None,
             deadline=0, busy=now, ev=[], evn=0, log=[], over=None, chance=[], chest=[], ps=[],
-            pr=[None if 'g' not in t else dict(o=-1, h=0, m=False) for t in BOARD]))
+            map=map, pr=[None if 'g' not in t else dict(o=-1, h=0, m=False) for t in MAPS[map]['board']]))
         ps = list(players); g._shuffle(ps)
         for i, p in enumerate(ps):
             g.s['ps'].append(dict(id=p['id'], name=p['name'], bot=p.get('bot', False), auto=False, miss=0,
-                face=p.get('face', '🙂'), cash=1500 + seat_bonus*i, pos=0, jail=0, cards=0, out=False, rank=0,
+                face=p.get('face', '🙂'), cash=1500 + seat_bonus*i, pos=0, jail=0, cards=0, out=False, rank=0, re=restart,
                 st=dict(rin=0, rout=0, jail=0, dbl=0, build=0, trade=0, aid=0, card=0)))
         g.log('游戏开始，顺序：' + ' → '.join(p['name'] for p in g.s['ps']))
         g._phase('roll', now)
@@ -91,69 +117,80 @@ class Game:
     def P(self, i): return self.s['ps'][i]
     def alive(self): return [i for i, p in enumerate(self.s['ps']) if not p['out']]
     def owned(self, i): return [t for t, r in enumerate(self.s['pr']) if r and r['o'] == i]
-    def full(self, i, g): return all(self.s['pr'][t]['o'] == i for t in GROUPS[g])
+    def full(self, i, g): return all(self.s['pr'][t]['o'] == i for t in self.G[g])
     def net(self, i):
         v = self.P(i)['cash']
         for t in self.owned(i):
-            r, b = self.s['pr'][t], BOARD[t]
+            r, b = self.s['pr'][t], self.B[t]
             v += (b['price']//2 if r['m'] else b['price']) + r['h']*b.get('cost', 0)
         return v
     def liquid(self, i):
         v = self.P(i)['cash']
         for t in self.owned(i):
-            r, b = self.s['pr'][t], BOARD[t]
+            r, b = self.s['pr'][t], self.B[t]
             v += (0 if r['m'] else b['price']//2) + r['h']*b.get('cost', 0)//2
         return v
-    def weakest(self):
+    def weak(self):
+        """当前受扶弱照顾的玩家（可能为空）。"""
         a = self.alive(); cfg = AID[self.s['aid']]
-        if not cfg['thr'] or len(a) < 2 or self.s['round'] < 4: return -1
-        n = sorted((self.net(i), i) for i in a)
-        if n[0][0] == n[1][0] or n[0][0] >= cfg['thr']*sum(x for x, _ in n)/len(n): return -1
-        return n[0][1]
+        if not cfg['thr'] or len(a) < 2 or self.s['round'] < 4: return []
+        n = sorted((self.net(i), i) for i in a); line = cfg['thr'] * sum(x for x, _ in n) / len(n)
+        k = 2 if len(a) >= 5 else 1
+        if n[k-1][0] == n[k][0]: k -= 1              # 并列时不偏袒其中一位
+        return [i for x, i in n[:k] if x < line]
     def _phase(self, ph, now):
         self.s['phase'] = ph; self.s['deadline'] = max(now, self.s['busy']) + T.get(ph, 45)
     def _cash(self, i, d):
         self.P(i)['cash'] += d
         if d: self.ev('cash', p=i, d=d)
+    def _pay(self, i, to, d):
+        """现金流动；to=-1 表示进公益金。只发一个事件，便于前端画金币飞行。"""
+        self.P(i)['cash'] -= d
+        if to >= 0: self.P(to)['cash'] += d
+        else: self.s['pool'] += d
+        if d: self.ev('pay', p=i, to=to, d=d)
     def rent(self, t, dice):
-        r, b = self.s['pr'][t], BOARD[t]
+        r, b = self.s['pr'][t], self.B[t]
         if r['o'] < 0 or r['m']: return 0
-        n = sum(self.s['pr'][x]['o'] == r['o'] for x in GROUPS[b['g']])
+        n = sum(self.s['pr'][x]['o'] == r['o'] for x in self.G[b['g']])
         if b['k'] == 'rail': return 25 * 2**(n-1)
-        if b['k'] == 'util': return dice * (10 if n == 2 else 4)
+        if b['k'] == 'util': return dice * self.M['util'][n-1]
         if r['h']: return b['rent'][r['h']]
-        return b['rent'][0] * (2 if n == len(GROUPS[b['g']]) else 1)
+        return b['rent'][0] * (2 if n == len(self.G[b['g']]) else 1)
 
     # ---------- 移动与落点 ----------
     def _go(self, i):
-        w = self.weakest() == i; x = AID[self.s['aid']]['go'] if w else 0
-        self._cash(i, 200 + x); self.P(i)['st']['aid'] += x
-        self.log(f"{self.P(i)['name']} 经过起点，领 200" + (f"＋低保 {x}" if x else ''))
+        w = i in self.weak(); x = AID[self.s['aid']]['go'] if w else 0
+        base = self.M['go']; self._cash(i, base + x); self.P(i)['st']['aid'] += x
+        self.log(f"{self.P(i)['name']} 经过起点，领 {base}" + (f"＋低保 {x}" if x else ''))
     def _move(self, i, steps, now):
-        p = self.P(i); a = p['pos']; p['pos'] = (a + steps) % 40
+        p = self.P(i); a = p['pos']; p['pos'] = (a + steps) % len(self.B)
         self.ev('move', p=i, a=a, n=steps); self.s['busy'] = max(now, self.s['busy']) + 0.16*abs(steps) + 0.4
-        if steps > 0 and a + steps >= 40: self._go(i)
+        if steps > 0 and a + steps >= len(self.B): self._go(i)
         self._land(i, now)
     def _jail(self, i):
-        p = self.P(i); self.ev('jump', p=i, b=10); p['pos'] = 10; p['jail'] = 1; p['st']['jail'] += 1
+        p = self.P(i); j = len(self.B) // 4; self.ev('jump', p=i, b=j); p['pos'] = j; p['jail'] = 1; p['st']['jail'] += 1
         self.s['again'] = False; self.log(f"🚔 {p['name']} 进了监狱")
     def _owe(self, i, amt, to=-1, why=''):
         if amt > 0: self.s['debts'].append(dict(p=i, to=to, amt=amt, why=why))
     def _land(self, i, now):
-        p = self.P(i); t = p['pos']; b = BOARD[t]; r = self.s['pr'][t]
+        p = self.P(i); t = p['pos']; b = self.B[t]; r = self.s['pr'][t]
         if r:
             if r['o'] < 0:
                 self.s['buy'] = t; return
             if r['o'] != i:
                 full = self.rent(t, sum(self.s['dice'])); amt = full
-                if full and self.weakest() == i:
+                if full and i in self.weak():
                     amt = round(full * (1 - AID[self.s['aid']]['off'])); p['st']['aid'] += full - amt
                 if r['m']: self.log(f"{b['n']} 已抵押，{p['name']} 免租")
                 self._owe(i, amt, r['o'], f"{b['n']} 租金" + (f"（扶弱减 {full-amt}）" if amt < full else ''))
         elif b['k'] == 'tax': self._owe(i, b['amt'], -1, b['n'])
         elif b['k'] == 'gojail': self._jail(i)
+        elif b['k'] == 'gift':
+            self.ev('gift', p=i); self.log(f"🧧 红包雨！{p['name']} 抢到 100，其他人各得 20")
+            for j in self.alive(): self._cash(j, 100 if j == i else 20)
         elif b['k'] == 'park':
-            w = self.weakest() == i; x = int(self.s['pool'] * (AID[self.s['aid']]['park'] if w else 0.5))
+            w = i in self.weak(); x = int(self.s['pool'] * (AID[self.s['aid']]['park'] if w else 0.5))
             if x:
                 self.s['pool'] -= x; self._cash(i, x); self.log(f"🎁 {p['name']} 从公益金领到 {x}")
         elif b['k'] in ('chance', 'chest'): self._card(i, b['k'], now)
@@ -165,7 +202,7 @@ class Game:
         p = self.P(i); p['st']['card'] += 1; self.ev('card', p=i, t=text, c=kind); self.s['busy'] = max(now, self.s['busy']) + 1.8
         self.log(f"🃏 {p['name']}：{text}" + (f"（{v:+d}）" if k == 'cash' else ''))
         if k == 'cash': self._cash(i, v) if v > 0 else self._owe(i, -v, -1, text)
-        elif k == 'goto': self._move(i, (v - p['pos']) % 40 or 40, now)
+        elif k == 'goto': self._move(i, (next(t for t, b in enumerate(self.B) if b['n'] == v) - p['pos']) % len(self.B) or 40, now)
         elif k == 'back': self._move(i, -v, now)
         elif k == 'jail': self._jail(i)
         elif k == 'card': p['cards'] += 1
@@ -173,11 +210,10 @@ class Game:
             hs = [self.s['pr'][t]['h'] for t in self.owned(i)]
             self._owe(i, sum(v[1] if h == 5 else v[0]*h for h in hs), -1, text)
         elif k == 'each':
-            for j in self.alive():
-                if j == i: continue
-                if v < 0: self._owe(i, -v, j, '请客')
-                else:
-                    x = min(v, self.P(j)['cash']); self._cash(j, -x); self._cash(i, x)
+            o = [j for j in self.alive() if j != i]; x = abs(v) // len(o)      # 总额固定，与人数无关
+            for j in o:
+                if v < 0: self._owe(i, x, j, '请客')
+                else: self._pay(j, i, min(x, self.P(j)['cash']))
 
     # ---------- 结算推进 ----------
     def _settle(self, now):
@@ -190,12 +226,12 @@ class Game:
                     if s['phase'] != 'debt':
                         self._phase('debt', now); self.log(f"⚠️ {p['name']} 欠 {d['amt']}（{d['why']}），需要筹钱")
                     return
-                s['debts'].pop(0); self._cash(d['p'], -d['amt'])
+                s['debts'].pop(0); self._pay(d['p'], d['to'], d['amt'])
                 if d['to'] >= 0:
-                    self._cash(d['to'], d['amt']); p['st']['rout'] += d['amt']; self.P(d['to'])['st']['rin'] += d['amt']
+                    p['st']['rout'] += d['amt']; self.P(d['to'])['st']['rin'] += d['amt']
                     self.log(f"{p['name']} 付给 {self.P(d['to'])['name']} {d['amt']}（{d['why']}）")
                 else:
-                    s['pool'] += d['amt']; self.log(f"{p['name']} 缴 {d['amt']}（{d['why']}）进公益金")
+                    self.log(f"{p['name']} 缴 {d['amt']}（{d['why']}）进公益金")
             if s['pend']:
                 n = s['pend']; s['pend'] = 0; self._move(s['turn'], n, now); continue
             break
@@ -224,14 +260,19 @@ class Game:
             top('dbl','对子大师','🎲'), top('build','基建狂魔','🏗️'), top('trade','谈判专家','🤝'), top('card','天选之人','🃏')) if x])
         self.log(f"🏆 {self.P(a[0])['name']} 获胜！"); self.ev('win', p=a[0])
     def _bankrupt(self, i, to, now):
-        s = self.s; p = self.P(i); p['rank'] = len(self.alive()); p['out'] = True
-        for t in self.owned(i):
-            r = s['pr'][t]; p['cash'] += r['h'] * BOARD[t].get('cost', 0) // 2; r['h'] = 0
-            if to >= 0: r['o'] = to
-            else: r.update(o=-1, m=False)
-        if to >= 0: self._cash(to, p['cash']); self.P(to)['cards'] += p['cards']
-        p.update(cash=0, cards=0); self.ev('bust', p=i)
-        self.log(f"💥 {p['name']} 破产" + (f"，资产归 {self.P(to)['name']}" if to >= 0 else '，地产重新开放购买'))
+        """清算：债主只拿变现所得，地产重新开放；每人有一次东山再起的机会。"""
+        s = self.s; p = self.P(i); v = self.liquid(i)
+        p['cash'] = v; self._pay(i, to, v)
+        if to >= 0: p['st']['rout'] += v; self.P(to)['st']['rin'] += v
+        for t in self.owned(i): s['pr'][t].update(o=-1, h=0, m=False)
+        got = f"，{self.P(to)['name']} 分得 {v}" if to >= 0 else ''
+        p.update(cards=0, jail=0)
+        if p['re']:
+            p['re'] -= 1; p['cash'] = RESTART; self.ev('reborn', p=i)
+            self.log(f"🌱 {p['name']} 破产清算{got}，带着 {RESTART} 东山再起（仅此一次）")
+        else:
+            p['rank'] = len(self.alive()); p['out'] = True; self.ev('bust', p=i)
+            self.log(f"💥 {p['name']} 破产出局{got}，地产重新开放购买")
         self._next(now)
 
     # ---------- 玩家操作 ----------
@@ -243,7 +284,7 @@ class Game:
         if a in ('bid', 'pass'): return self._auction(i, a, d, now)
         need(i == s['turn'], '还没轮到你')
         if a in ('build', 'sell', 'mort', 'unmort'):
-            t = d.get('t'); need(isinstance(t, int) and 0 <= t < 40 and s['pr'][t], '无效地块')
+            t = d.get('t'); need(isinstance(t, int) and 0 <= t < len(self.B) and s['pr'][t], '无效地块')
             need(ph in ('roll', 'end', 'debt'), '现在不能操作地产')
             need(ph != 'debt' or a in ('sell', 'mort'), '先还清欠款')
             self._manage(i, a, t)
@@ -255,12 +296,12 @@ class Game:
         if a in ('bail', 'usecard'):
             need(ph == 'roll' and p['jail'], '你不在监狱')
             if a == 'bail':
-                need(p['cash'] >= 50, '现金不足'); self._cash(i, -50); s['pool'] += 50
+                need(p['cash'] >= 50, '现金不足'); self._pay(i, -1, 50)
             else:
                 need(p['cards'], '没有出狱卡'); p['cards'] -= 1
             p['jail'] = 0; self.log(f"{p['name']} 出狱了"); return
         if a in ('buy', 'skip'):
-            need(ph == 'buy', '没有可买的地'); t = s['buy']; b = BOARD[t]
+            need(ph == 'buy', '没有可买的地'); t = s['buy']; b = self.B[t]
             if a == 'buy':
                 need(p['cash'] >= b['price'], '现金不足'); self._cash(i, -b['price']); s['pr'][t]['o'] = i; s['buy'] = None
                 self.log(f"{p['name']} 花 {b['price']} 买下 {b['n']}"); self.ev('buy', p=i, t=t); return self._settle(now)
@@ -291,7 +332,7 @@ class Game:
             s['again'] = True
         s['pend'] = n; self._settle(now)
     def can(self, i, a, t):
-        s = self.s; r = s['pr'][t]; b = BOARD[t]; p = self.P(i); g = GROUPS[b['g']]
+        s = self.s; r = s['pr'][t]; b = self.B[t]; p = self.P(i); g = self.G[b['g']]
         if r['o'] != i: return '不是你的地'
         hs = [s['pr'][x]['h'] for x in g]
         if a in ('build', 'sell') and b['k'] != 'street': return '这里不能盖房'
@@ -312,7 +353,7 @@ class Game:
             if p['cash'] < b['price']*55//100: return '现金不足'
     def _manage(self, i, a, t):
         e = self.can(i, a, t); need(not e, e)
-        r = self.s['pr'][t]; b = BOARD[t]; nm = self.P(i)['name']
+        r = self.s['pr'][t]; b = self.B[t]; nm = self.P(i)['name']
         if a == 'build':
             r['h'] += 1; self._cash(i, -b['cost']); self.P(i)['st']['build'] += 1; self.ev('build', p=i, t=t)
             self.log(f"🏗️ {nm} 在 {b['n']} " + ('建成酒店' if r['h'] == 5 else f"盖了第 {r['h']} 栋房"))
@@ -329,7 +370,7 @@ class Game:
             x['bid'] = v; x['lead'] = i; s['deadline'] = max(s['deadline'], now + T['auc']); self.ev('bid', p=i, v=v)
         if not [j for j in self.alive() if j not in x['passed'] and j != x['lead']]: self._hammer(now)
     def _hammer(self, now):
-        s = self.s; x = s['auc']; s['auc'] = None; n = BOARD[x['t']]['n']
+        s = self.s; x = s['auc']; s['auc'] = None; n = self.B[x['t']]['n']
         if x['lead'] >= 0:
             self._cash(x['lead'], -x['bid']); s['pr'][x['t']]['o'] = x['lead']; self.ev('buy', p=x['lead'], t=x['t'])
             self.log(f"🔨 {self.P(x['lead'])['name']} 以 {x['bid']} 拍得 {n}")
@@ -339,13 +380,13 @@ class Game:
     def _tradable(self, i, ts):
         for t in ts:
             r = self.s['pr'][t]; need(r and r['o'] == i, '地产归属不对')
-            need(BOARD[t]['k'] != 'street' or not any(self.s['pr'][x]['h'] for x in GROUPS[BOARD[t]['g']]), '同色有房子的地不能交易')
+            need(self.B[t]['k'] != 'street' or not any(self.s['pr'][x]['h'] for x in self.G[self.B[t]['g']]), '同色有房子的地不能交易')
     def _propose(self, i, d, now):
         s = self.s; need(s['phase'] in ('roll', 'end'), '现在不能交易'); need(s['tn'] < 4, '本回合提议次数已用完')
         to, give, get, cash = d.get('to'), d.get('give', []), d.get('get', []), d.get('cash', 0)
         need(type(to) is int and 0 <= to < len(s['ps']) and to != i and not self.P(to)['out'], '对象无效')
         for a in (give, get):
-            need(isinstance(a, list) and len(a) <= 28 and all(type(t) is int and 0 <= t < 40 for t in a) and len(set(a)) == len(a), '地块无效')
+            need(isinstance(a, list) and len(a) <= 28 and all(type(t) is int and 0 <= t < len(self.B) for t in a) and len(set(a)) == len(a), '地块无效')
         need(type(cash) is int, '金额无效'); need(give or get, '至少包含一块地')
         self._tradable(i, give); self._tradable(to, get)
         need(cash <= self.P(i)['cash'], '你的现金不足'); need(-cash <= self.P(to)['cash'], '对方现金不足')
@@ -360,7 +401,7 @@ class Game:
         for t in x['get']: s['pr'][t]['o'] = x['f']
         self._cash(x['f'], -x['cash']); self._cash(x['to'], x['cash'])
         for j in (x['f'], x['to']): self.P(j)['st']['trade'] += 1
-        n = lambda ts: '、'.join(BOARD[t]['n'] for t in ts) or '—'
+        n = lambda ts: '、'.join(self.B[t]['n'] for t in ts) or '—'
         c = x['cash']; self.log(f"✅ 成交：{self.P(x['f'])['name']} 出 {n(x['give'])}{'＋%d' % c if c > 0 else ''}，"
                                 f"{self.P(x['to'])['name']} 出 {n(x['get'])}{'＋%d' % -c if c < 0 else ''}")
 
@@ -371,7 +412,7 @@ class Game:
     # ---------- 视图 ----------
     def view(self, now):
         s = self.s; hide = {'seed', 'nag', 'chance', 'chest', 'dice_log', 'ctr'}
-        v = {k: x for k, x in s.items() if k not in hide}; v['now'] = now; v['weak'] = self.weakest()
+        v = {k: x for k, x in s.items() if k not in hide}; v['now'] = now; v['weak'] = self.weak()
         v['ps'] = [dict(p, net=self.net(i)) for i, p in enumerate(s['ps'])]
         if s['phase'] == 'over': v['seed'] = s['seed']; v['dice_log'] = s['dice_log']
         return v

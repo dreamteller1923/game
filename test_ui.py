@@ -49,12 +49,12 @@ shot = lambda x, n, **k: x.p.screenshot(path=f'{OUT}/{n}.png', **k)
 
 threading.Thread(target=server.loop, daemon=True).start()
 with sync_playwright() as pw:
-    br = pw.chromium.launch()
+    br = pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'))
     A = Page(br, 'A', viewport=dict(width=390, height=844), is_mobile=True, has_touch=True, device_scale_factor=2); B = Page(br, 'B', viewport=dict(width=1280, height=800))
     a, b = A.p, B.p
     a.goto(U); shot(A, 1); a.fill('#nm', '小明<b>'); a.click('#mk'); assert spin(5, lambda: a.is_visible('#lobby'))
     code = a.inner_text('#lc'); b.goto(U + '#' + code); b.fill('#nm', '小红'); b.click('#jn'); assert spin(5, lambda: b.is_visible('#lobby'))
-    a.click('#ab'); spin(.3); a.click('#ab'); spin(.5); shot(A, 2, full_page=True); a.click('#go'); assert spin(5, lambda: a.is_visible('#game')); spin(1)
+    [(a.click('#ab'), spin(.3)) for _ in range(4)]; spin(.3); shot(A, 2, full_page=True); a.click('#go'); assert spin(5, lambda: a.is_visible('#game')); spin(1)
     shot(A, 3, full_page=True); shot(B, 4); acts = {}; t0 = time.time()
     while time.time() - t0 < 45:
         spin(.1)

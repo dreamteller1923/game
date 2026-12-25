@@ -1,16 +1,27 @@
-"""大富翁联机服务：仅用 Python 标准库。HTTP POST 操作 + SSE 推送。环境变量 PORT、DATA_DIR。"""
-import json, os, queue, random, re, secrets, threading, time
+"""大富翁联机服务：仅用 Python 标准库。HTTP POST 操作 + SSE 推送。
+
+局域网：python3 server.py            云端：python3 server.py --mode cloud（或设置 PORT / TRUST_PROXY，自动识别）
+环境变量：MODE、HOST、PORT、DATA_DIR、TRUST_PROXY、MAX_ROOMS。
+"""
+import argparse, gzip, ipaddress, json, os, queue, random, re, secrets, signal, socket, sys, threading, time
 from collections import defaultdict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 import bot
-from engine import BOARD, Game, GameError, need
+from engine import MAPS, Game, GameError, need
 
 HERE = Path(__file__).resolve().parent
-DATA = Path(os.environ.get('DATA_DIR', HERE / 'data')); DATA.mkdir(exist_ok=True)
-PAGE = (HERE / 'static' / 'index.html').read_text().replace('/*BOARD*/[]', json.dumps(BOARD, ensure_ascii=False)).encode()
-MAX_ROOMS, MAX_STREAMS, IDLE = 60, 300, 2 * 3600
+DATA = Path(os.environ.get('DATA_DIR', HERE / 'data')); DATA.mkdir(parents=True, exist_ok=True)
+def page():
+    """把 static/ 下的页面、样式、插画、脚本拼成一个自包含网页，断网的局域网也能用。"""
+    rd = lambda n: (HERE / 'static' / n).read_text(encoding='utf-8')
+    maps = {k: {x: m[x] for x in ('n', 'go', 'util', 'board')} for k, m in MAPS.items()}
+    return (rd('index.html').replace('/*CSS*/', rd('style.css')).replace('/*ART*/', rd('art.js')).replace('/*APP*/', rd('app.js'))
+            .replace('/*MAPS*/{}', json.dumps(maps, ensure_ascii=False))).encode()
+PAGE = page(); PAGE_GZ = gzip.compress(PAGE)
+LAN = []      # 局域网模式下可供其他设备访问的地址
+MAX_ROOMS = int(os.environ.get('MAX_ROOMS', 60)); MAX_STREAMS, IDLE = MAX_ROOMS * 8, 2 * 3600
 ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 FACES = ['🐼', '🦊', '🐯', '🐸', '🐧', '🦄', '🐙', '🐲', '🐱', '🐶', '🐰', '🐷']
 EMOTES = ['😂', '😭', '😡', '👍', '🙏', '🎉', '🤡', '💰']
@@ -23,16 +34,17 @@ def clean(x, n): return re.sub(r'[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-
 class Room:
     def __init__(self, code):
         self.code = code; self.lock = threading.RLock(); self.members = []; self.host = None
-        self.opts = dict(minutes=60, aid=1); self.game = None; self.chat = []; self.subs = []
+        self.opts = dict(minutes=60, aid=1, map='auto'); self.game = None; self.chat = []; self.subs = []
         self.touch = time.time(); self.bot_at = 0; self.saved = 0; self.dead = False
     def dump(self):
         return dict(code=self.code, members=self.members, host=self.host, opts=self.opts, game=self.game and self.game.s, chat=self.chat, touch=self.touch)
     def save(self):
         f = DATA / f'{self.code}.json'; t = f.with_suffix('.tmp')
-        t.write_text(json.dumps(self.dump(), ensure_ascii=False)); os.chmod(t, 0o600); t.replace(f); self.saved = time.time()
+        t.write_text(json.dumps(self.dump(), ensure_ascii=False), encoding='utf-8'); os.chmod(t, 0o600); t.replace(f); self.saved = time.time()
     @classmethod
     def load(cls, d):
         r = cls(d['code']); r.members, r.host, r.opts, r.chat, r.touch = d['members'], d['host'], d['opts'], d['chat'], d['touch']
+        r.opts.setdefault('map', 'auto')
         r.game = Game(d['game']) if d['game'] else None
         if r.game: r.game.s['deadline'] = time.time() + 60
         return r
@@ -73,7 +85,8 @@ class Room:
             else:
                 need(not g, '游戏已开始')
                 if a == 'opts':
-                    need(d.get('minutes') in (30, 60, 90, 0) and d.get('aid') in (0, 1, 2), '无效设置'); self.opts = dict(minutes=d['minutes'], aid=d['aid'])
+                    need(d.get('minutes') in (30, 60, 90, 0) and d.get('aid') in (0, 1, 2) and d.get('map') in ('auto', *MAPS), '无效设置')
+                    self.opts = dict(minutes=d['minutes'], aid=d['aid'], map=d['map'])
                 elif a == 'addbot': self.add('🤖' + random.choice([b for b in BOTS if '🤖'+b not in {x['name'] for x in self.members}]), None, True)
                 elif a == 'kick':
                     need(d.get('id') != self.host, '不能移除自己'); self.members = [x for x in self.members if x['id'] != d.get('id')]
@@ -167,9 +180,11 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         if u.path == '/':
-            return self.send(200, PAGE, 'text/html; charset=utf-8', [('Referrer-Policy', 'no-referrer'), ('X-Frame-Options', 'DENY'),
+            gz = 'gzip' in self.headers.get('Accept-Encoding', '')
+            return self.send(200, PAGE_GZ if gz else PAGE, 'text/html; charset=utf-8', [*([('Content-Encoding', 'gzip')] if gz else []), ('Vary', 'Accept-Encoding'),('Referrer-Policy', 'no-referrer'), ('X-Frame-Options', 'DENY'),
                 ('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'")])
         if u.path == '/health': return self.send(200, dict(ok=True))
+        if u.path == '/info': return self.send(200, dict(lan=LAN))
         if u.path == '/events' and self.command == 'GET': return self.stream({k: v[0] for k, v in parse_qs(u.query).items()})
         self.send(404, dict(err='没有这个页面'))
     def stream(self, q):
@@ -225,11 +240,44 @@ class S(ThreadingHTTPServer):
     daemon_threads = True; request_queue_size = 64
     def handle_error(self, *a): pass
 
-if __name__ == '__main__':
+def lan_ips():
+    """本机的局域网 IPv4 地址，默认出口网卡排在最前。"""
+    ips = []
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as x: x.connect(('10.255.255.255', 1)); ips.append(x.getsockname()[0])   # UDP connect 不会真的发包
+    except OSError: pass
+    try: ips += socket.gethostbyname_ex(socket.gethostname())[2]
+    except OSError: pass
+    ok = lambda a: (a := ipaddress.ip_address(a)).is_private and not a.is_loopback and not a.is_link_local
+    return [a for a in dict.fromkeys(ips) if ok(a)]
+
+def save_all():
+    for r in list(ROOMS.values()):
+        try:
+            with r.lock: r.save()
+        except Exception as e: print('save error', r.code, repr(e), flush=True)
+
+def main():
+    sys.stdout.reconfigure(errors='replace')     # 非中文 Windows 控制台也不会因输出中文而崩溃
+    env = os.environ.get; ap = argparse.ArgumentParser(description='环游大富翁联机服务')
+    ap.add_argument('--mode', choices=['auto', 'lan', 'cloud'], default=env('MODE', 'auto'), help='lan 会显示并分享局域网地址；cloud 不会暴露内网地址')
+    ap.add_argument('--host', default=env('HOST', '0.0.0.0'), help='监听地址；放在本机反向代理后面时用 127.0.0.1')
+    ap.add_argument('--port', type=int, default=int(env('PORT', 8221)))
+    a = ap.parse_args()
+    mode = a.mode if a.mode in ('lan', 'cloud') else 'cloud' if env('PORT') or env('TRUST_PROXY') else 'lan'
     for f in DATA.glob('*.json'):
         try:
-            r = Room.load(json.loads(f.read_text())); ROOMS[r.code] = r
+            r = Room.load(json.loads(f.read_text(encoding='utf-8'))); ROOMS[r.code] = r
         except Exception as e: print('skip', f.name, repr(e))
+    try: srv = S((a.host, a.port), H)
+    except OSError as e: sys.exit(f'无法监听 {a.host}:{a.port}（{e.strerror}）。可用 --port 换一个端口。')
+    if mode == 'lan' and a.host == '0.0.0.0': LAN.extend(f'http://{ip}:{a.port}' for ip in lan_ips())
     threading.Thread(target=loop, daemon=True).start()
-    port = int(os.environ.get('PORT', 8221)); print('listening', port, flush=True)
-    S((os.environ.get('HOST', '0.0.0.0'), port), H).serve_forever()
+    def stop(*_): raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, stop)          # 云端重新部署、docker stop 时先存档
+    print(f'环游大富翁已启动（{mode}）', f'本机打开  http://localhost:{a.port}', *(f'同一 Wi-Fi 的设备打开  {u}' for u in LAN), sep='\n', flush=True)
+    try: srv.serve_forever()
+    except KeyboardInterrupt: pass
+    finally: save_all(); print('已保存对局并退出', flush=True)
+
+if __name__ == '__main__': main()
