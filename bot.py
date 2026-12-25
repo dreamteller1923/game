@@ -7,8 +7,8 @@ def worth(g, own):
         mine = [t for t in ts if t in own]
         if not mine: continue
         base = sum(g.B[t]['price'] * (0.55 if g.s['pr'][t]['m'] else 1) for t in mine)
-        if gr == 'R': v += base + [0, 0, 50, 150, 300][len(mine)]
-        elif gr == 'U': v += base + [0, 0, 60, 160][len(mine)]
+        if gr == 'R': v += base + [0, 0, 500, 1500, 3000][len(mine)]
+        elif gr == 'U': v += base + [0, 0, 600, 1600][len(mine)]
         elif len(mine) == len(ts): v += base + 1.2 * sum(g.B[t]['price'] for t in ts)
         else: v += base + (0.2 * base if len(mine) == len(ts)-1 else 0)
     return v
@@ -19,14 +19,14 @@ def tile_value(g, i, t):
         if j != i and all(x == t or g.s['pr'][x]['o'] == j for x in g.G[g.B[t]['g']]): v += 0.4 * g.B[t]['price']
     return v
 
-def reserve(g): return min(250, 60 + 8 * g.s['round'])
+def reserve(g): return min(2500, 600 + 80 * g.s['round'])
 
 def gains(g, x):
     f, to, give, get, c = x['f'], x['to'], set(x['give']), set(x['get']), x['cash']
     a, b = set(g.owned(f)), set(g.owned(to))
     return worth(g, a - give | get) - worth(g, a) - c, worth(g, b - get | give) - worth(g, b) + c
 
-def ok(mine, other): return mine - 0.35 * max(0, other) > 15
+def ok(mine, other): return mine - 0.35 * max(0, other) > 150
 
 def find_trade(g, i):
     s = g.s; own = set(g.owned(i)); cash = g.P(i)['cash']
@@ -39,9 +39,9 @@ def find_trade(g, i):
         for q in [None] + sorted((q for q in own if g.B[q]['g'] != gr and free(q)), key=lambda q: (-tile_value(g, o, q), q))[:4]:
             x = dict(f=i, to=o, give=[] if q is None else [q], get=[t], cash=0)
             me, you = gains(g, x)      # 求让对方刚好愿意的现金
-            c = int((15 + 0.35*me - you) / 1.35 / 10 + 2) * 10
-            c = max(c, -max(0, g.P(o)['cash'] - 150))
-            if c > cash - 80: continue
+            c = int((150 + 0.35*me - you) / 1.35 / 100 + 2) * 100
+            c = max(c, -max(0, g.P(o)['cash'] - 1500))
+            if c > cash - 800: continue
             if ok(me - c, you + c) and ok(you + c, me - c): return key, dict(to=o, give=x['give'], get=x['get'], cash=c)
     return None
 
@@ -59,25 +59,25 @@ def step(g, i, now):
     s = g.s; p = g.P(i); ph = s['phase']
     if s['trade']:
         x = s['trade']; f, t = gains(g, x)
-        return g.act(i, 'accept' if ok(t, f) and p['cash'] + x['cash'] >= 60 else 'reject', None, now)
+        return g.act(i, 'accept' if ok(t, f) and p['cash'] + x['cash'] >= 600 else 'reject', None, now)
     if ph == 'auction':
-        x = s['auc']; cap = min(tile_value(g, i, x['t']), p['cash'] - 40)
-        inc = 10 if x['bid'] < 100 else 20
+        x = s['auc']; cap = min(tile_value(g, i, x['t']), p['cash'] - 400)
+        inc = 100 if x['bid'] < 1000 else 200
         return g.act(i, 'bid', dict(v=x['bid']+inc), now) if x['bid'] + inc <= cap else g.act(i, 'pass', None, now)
     if ph == 'debt': return raise_cash(g, i, now)
     if ph == 'buy':
         b = g.B[s['buy']]; left = p['cash'] - b['price']
         good = tile_value(g, i, s['buy']) > 1.15 * b['price']
-        return g.act(i, 'buy' if left >= (0 if good else min(100, reserve(g))) else 'skip', None, now)
+        return g.act(i, 'buy' if left >= (0 if good else min(1000, reserve(g))) else 'skip', None, now)
     if ph == 'roll' and p['jail']:
         early = any(r and r['o'] < 0 for r in s['pr']) and s['round'] < 20
         if early and p['cards']: return g.act(i, 'usecard', None, now)
-        if early and p['cash'] > 250: return g.act(i, 'bail', None, now)
+        if early and p['cash'] > 2500: return g.act(i, 'bail', None, now)
     if ph in ('roll', 'end'):
         c = [t for t in g.owned(i) if g.B[t]['k'] == 'street' and not g.can(i, 'build', t) and p['cash'] - g.B[t]['cost'] >= reserve(g)]
         if c:
             return g.act(i, 'build', dict(t=max(c, key=lambda t: (g.B[t]['rent'][s['pr'][t]['h']+1] - g.B[t]['rent'][s['pr'][t]['h']]) / g.B[t]['cost'])), now)
-        c = [t for t in g.owned(i) if s['pr'][t]['m'] and p['cash'] - g.B[t]['price']*0.55 >= reserve(g) + 100]
+        c = [t for t in g.owned(i) if s['pr'][t]['m'] and p['cash'] - g.B[t]['price']*0.55 >= reserve(g) + 1000]
         if c: return g.act(i, 'unmort', dict(t=max(c, key=lambda t: g.full(i, g.B[t]['g']))), now)
     if ph == 'roll': return g.act(i, 'roll', None, now)
     if ph == 'end':
