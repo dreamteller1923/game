@@ -29,26 +29,30 @@ class Seats(unittest.TestCase):
         g = self.start(self.c); self.bad(self.b, 'roll', **{'as': self.c['id']}); self.bad(self.a, 'roll'); self.bad(self.a, 'roll', **{'as': self.b['id']})
         self.assertIsNone(self.c['key']); self.assertIsNone(self.r.by_secret('')); self.r.handle(self.a, 'roll', {'as': self.c['id']}); self.assertTrue(g.s['dice_log'])
         self.assertIn(self.c['id'], self.r.online())
-    def test_substitute(self):
-        g = self.start(self.b); P = lambda m: g.P(self.r.idx(m['id'])); self.bad(self.a, 'sub', id=self.b['id'])
-        self.on(self.a); self.r.handle(self.a, 'sub', dict(id=self.b['id'])); self.assertTrue(P(self.b)['auto'])
+    def test_force_only_after_offline(self):
+        g = self.start(self.b); k = self.b['id']; P = lambda m: g.P(self.r.idx(m['id'])); d = self.r.add('丁', None); self.on(self.a, self.b, d)
+        self.r.tick(time.time() + 86400); self.assertEqual(self.r.off, {}); self.bad(self.a, 'sub', id=k)      # 在线再久也不能托管
+        self.on(self.a, d); self.r.push(); self.assertEqual(list(self.r.off), [k]); self.bad(self.a, 'sub', id=k)     # 刚掉线
+        self.r.off[k] -= server.FORCE + 1; self.on(self.a, self.b, d); self.r.push(); self.on(self.a, d); self.r.push(); self.bad(self.a, 'sub', id=k)   # 回来过就重新计时
+        self.r.off[k] -= server.FORCE + 1; self.bad(d, 'sub', id=k); self.r.handle(self.a, 'sub', dict(id=k)); self.assertTrue(P(self.b)['auto'])
         n = len(g.s['dice_log']); self.r.tick(time.time() + 60); self.assertGreater(len(g.s['dice_log']), n)
         self.r.handle(self.b, 'back', {}); self.assertFalse(P(self.b)['auto'])
-        self.r.handle(self.a, 'leave', {}); self.assertTrue(P(self.a)['auto'] and P(self.c)['auto'])
-        self.r.handle(self.a, 'back', {}); self.assertFalse(P(self.a)['auto'] or P(self.c)['auto'])
-        self.r.handle(self.a, 'sub', dict(id=self.c['id'])); self.r.handle(self.a, 'back', {}); self.assertTrue(P(self.c)['auto'])
-    def test_host_can_force_after_waiting(self):
-        g = self.start(self.b); k = self.b['id']; P = lambda: g.P(self.r.idx(k)); self.assertEqual(list(self.r.since), [k])
-        self.bad(self.a, 'sub', id=k); self.r.since[k] -= server.FORCE + 1; self.r.push()
-        d = self.r.add('丁', None); self.on(self.a, self.b, d); self.bad(d, 'sub', id=k)       # 只有房主可以
-        self.r.handle(self.b, 'chat', dict(t='hi')); self.r.handle(self.a, 'sub', dict(id=k)); self.assertTrue(P()['auto']); self.assertNotIn(k, self.r.since)
-        t = time.time() + 60
-        while g.s['turn'] == self.r.idx(k) and t < time.time() + 6000: self.r.tick(t); t += 60
-        self.assertNotEqual(g.s['turn'], self.r.idx(k))
-        self.r.handle(self.b, 'back', {}); self.assertFalse(P()['auto'])
-    def test_acting_restarts_the_clock(self):
-        g = self.start(self.b); k = self.b['id']; self.r.since[k] -= server.FORCE + 1; g.s['pr'][1]['o'] = self.r.idx(k)
-        self.r.handle(self.b, 'mort', dict(t=1)); self.bad(self.a, 'sub', id=k)
+        self.on(d); self.r.push(); self.r.off[k] = time.time(); self.bad(d, 'sub', id=k); self.r.off[k] -= server.FORCE + 1; self.r.handle(d, 'sub', dict(id=k)); self.assertTrue(P(self.b)['auto'])   # 房主也掉线
+        self.r.off[self.a['id']] -= server.FORCE + 1; self.bad(d, 'sub', id=self.a['id']); self.bad(d, 'sub', id=self.c['id'])     # 房主只按 3 分钟自动托管
+    def test_own_seats(self):
+        g = self.start(self.b); P = lambda m: g.P(self.r.idx(m['id']))['auto']
+        self.r.handle(self.a, 'leave', {}); self.assertTrue(P(self.a) and P(self.c)); self.r.handle(self.a, 'back', {}); self.assertFalse(P(self.a) or P(self.c))
+        self.r.handle(self.a, 'sub', dict(id=self.c['id'])); self.r.handle(self.a, 'back', {}); self.assertTrue(P(self.c))
+    def test_host_gone(self):
+        g = self.start(self.b); P = lambda m: g.P(self.r.idx(m['id']))['auto']; t = time.time(); G = server.HOST_GONE
+        self.r.tick(t); self.r.tick(t + G * 2); self.assertFalse(P(self.a))                    # 在线不受影响
+        self.on(self.b); self.r.tick(t); self.r.tick(t + G - 1); self.assertFalse(P(self.a))
+        self.on(self.a, self.b); self.r.tick(t + G - 1); self.on(self.b); self.r.tick(t + G); self.r.tick(t + G + 9); self.assertFalse(P(self.a))   # 回来过就重新计时
+        self.on(); self.r.tick(t + G * 3); self.on(self.b); self.r.tick(t + G * 4); self.assertFalse(P(self.a))                       # 全员离线时不计时
+        self.r.tick(t + G * 5); self.assertTrue(P(self.a) and P(self.c)); self.assertFalse(P(self.b))
+        self.on(self.a, self.b); self.r.handle(self.a, 'back', {}); self.r.tick(t + G * 9); self.assertFalse(P(self.a) or P(self.c))
+    def test_other_players_are_not_taken_over(self):
+        g = self.start(self.b); t = time.time(); self.on(self.a); self.r.tick(t); self.r.tick(t + 86400); self.assertFalse(g.P(self.r.idx(self.b['id']))['auto'])
     def test_heartbeat(self):
         self.assertIn(self.b['id'], self.r.online())
         for s in self.r.subs: s['t'] -= server.STALE + 1

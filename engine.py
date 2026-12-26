@@ -422,12 +422,6 @@ class Game:
         c = x['cash']; self.log(f"✅ 成交：{self.P(x['f'])['name']} 出 {n(x['give'])}{'＋%d' % c if c > 0 else ''}，"
                                 f"{self.P(x['to'])['name']} 出 {n(x['get'])}{'＋%d' % -c if c < 0 else ''}")
 
-    def waiting(self):
-        """现在大家在等谁操作（座位列表）。"""
-        s = self.s; x = s['auc']
-        if s['phase'] == 'over': return []
-        if s['trade']: return [s['trade']['to']]
-        return [i for i in self.alive() if i not in x['passed'] and i != x['lead']] if x else [s['turn']]
     def forfeit(self, i, now):
         """主动退出：交给电脑托管，保证对局不中断。"""
         self.P(i)['auto'] = True

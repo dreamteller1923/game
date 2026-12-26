@@ -22,7 +22,7 @@ def page():
 PAGE = page(); PAGE_GZ = gzip.compress(PAGE)
 BIND = []     # 实际监听的 [地址, 端口]，启动后填入
 MODE = 'lan'
-VERSION = '0.011.00'      # 0.功能.修复；测试版以 0 开头
+VERSION = '0.012.00'      # 0.功能.修复；测试版以 0 开头
 MAX_ROOMS = int(os.environ.get('MAX_ROOMS', 60)); MAX_STREAMS, IDLE = MAX_ROOMS * 8, 2 * 3600
 ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 FACES = ['🐼', '🦊', '🐯', '🐸', '🐧', '🦄', '🐙', '🐲', '🐱', '🐶', '🐰', '🐷']
@@ -33,7 +33,8 @@ streams = threading.BoundedSemaphore(MAX_STREAMS)
 
 def clean(x, n): return re.sub(r'[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]', '', str(x or '')).strip()[:n]
 
-FORCE = 60      # 大家等同一个人超过这么多秒，房主可以强制让电脑托管
+FORCE = 60      # 玩家掉线超过这么多秒，房主可以强制让电脑托管；在线的人不计时
+HOST_GONE = 180 # 房主掉线超过这么多秒，自动由电脑托管
 STALE = 75      # 网页每 20 秒报一次心跳（后台标签页会被浏览器放慢到每分钟一次），超过这么久没有就算离线
 AV_SIZE, AV_MAX = 128, 40_000      # 自定义头像：浏览器端已裁成 128×128 的 JPEG
 
@@ -52,7 +53,7 @@ class Room:
         self.code = code; self.lock = threading.RLock(); self.members = []; self.host = None
         self.opts = dict(minutes=60, aid=1, map='auto'); self.game = None; self.chat = []; self.subs = []
         self.touch = time.time(); self.bot_at = 0; self.saved = 0; self.dead = False
-        self.since = {}                     # 正在等的真人 -> 从何时开始等；本人每操作一次就重新计时
+        self.off = {}                       # 掉线的玩家 -> 从何时开始掉线
         self.seen = {}; self.was = None      # 心跳时间；上次广播时的在线名单
     def dump(self):
         return dict(code=self.code, members=self.members, host=self.host, opts=self.opts, game=self.game and self.game.s, chat=self.chat, touch=self.touch)
@@ -73,9 +74,8 @@ class Room:
     def seat(self, m, k):
         x = next((x for x in self.seats(m) if x['id'] == (k or m['id'])), None); need(x, '不是这台设备上的玩家'); return x
     def push(self):
-        on = self.was = self.online(); g = self.game; now = time.time()
-        self.since = {p['id']: self.since.get(p['id'], now) for p in (g.P(i) for i in g.waiting()) if not p['bot'] and not p['auto']} if g else {}
-        v = dict(since=self.since, force=FORCE, code=self.code, host=self.host, opts=self.opts, chat=self.chat, faces=FACES, emotes=EMOTES,
+        on = self.was = self.online(); self.track(time.time())
+        v = dict(off=self.off, force=FORCE, code=self.code, host=self.host, opts=self.opts, chat=self.chat, faces=FACES, emotes=EMOTES,
                  members=[dict(id=m['id'], name=m['name'], face=m['face'], pic=m.get('pic', {}).get('v'), bot=m['bot'], own=m.get('own'), on=m['bot'] or m['id'] in on) for m in self.members],
                  game=self.game and self.game.view(time.time()))
         b = json.dumps(v, ensure_ascii=False, separators=(',', ':')).encode()
@@ -119,10 +119,12 @@ class Room:
         elif a == 'sub':                         # 没有超时，所以断线的人要由别人手动交给电脑
             need(g and g.s['phase'] != 'over', '现在不能操作'); x = next((x for x in self.members if x['id'] == d.get('id')), None); i = x and self.idx(x['id'])
             need(i is not None and not x['bot'] and not g.P(i)['out'], '对象无效')
-            free = x in self.seats(m) or x['id'] not in self.online()
-            need(free or m['id'] == self.host, '对方还在线，只有房主可以强制托管')
-            need(free or now - self.since.get(x['id'], now) >= FORCE, f'要等 TA 满 {FORCE} 秒没有操作才能强制托管')
-            if not g.P(i)['auto']: g.forfeit(i, now); g.log(f"💤 {x['name']} 由电脑托管" if free else f"⏰ {x['name']} 太久没操作，房主交给电脑托管")
+            free = x in self.seats(m); self.track(now)
+            need(free or x['id'] in self.off, '对方还在线，不能托管')
+            need(free or m['id'] == self.host or self.host in self.off, '只有房主可以强制托管')      # 房主自己也掉线时，由其他人代劳
+            need(free or self.host not in (x['id'], x.get('own')), f'房主掉线满 {HOST_GONE // 60} 分钟会自动托管')
+            need(free or now - self.off[x['id']] >= FORCE, f'掉线满 {FORCE} 秒才能强制托管')
+            if not g.P(i)['auto']: g.forfeit(i, now); g.log(f"💤 {x['name']} 由电脑托管" if free else f"📴 {x['name']} 掉线太久，{m['name']} 交给电脑托管")
         elif a in ('opts', 'addbot', 'start', 'again'):
             need(m['id'] == self.host, '只有房主可以操作')
             if a == 'again':
@@ -148,12 +150,26 @@ class Room:
             for p in ps:
                 if al or p['id'] == w['id']: p['auto'] = False
         else:
-            need(g, '游戏还没开始'); i = self.idx(w['id']); need(i is not None, '你是观众'); g.act(i, a, d, now); g.P(i)['auto'] = False; self.since.pop(w['id'], None)
+            need(g, '游戏还没开始'); i = self.idx(w['id']); need(i is not None, '你是观众'); g.act(i, a, d, now); g.P(i)['auto'] = False
         self.push()
 
+    def track(self, now):
+        """更新掉线计时。只有掉线才计时，在线的人想多久都行；所有人都离线时对局暂停，也不计时。"""
+        on = self.online(); g = self.game; run = g and g.s['phase'] != 'over' and self.subs
+        self.off = {m['id']: self.off.get(m['id'], now) for m in self.members if not m['bot'] and m['id'] not in on} if run else {}
+    def host_gone(self, now):
+        """房主掉线太久就自动交给电脑托管（含同设备的玩家）。"""
+        if now - self.off.get(self.host, now) < HOST_GONE: return
+        g = self.game; hit = False
+        for x in self.seats(next(m for m in self.members if m['id'] == self.host)):
+            i = self.idx(x['id'])
+            if i is not None and not g.P(i)['auto'] and not g.P(i)['out']:
+                g.forfeit(i, now); g.log(f"💤 房主掉线超过 {HOST_GONE // 60} 分钟，{x['name']} 由电脑托管"); hit = True
+        if hit: self.push()
     def tick(self, now):
         g = self.game
         if not g or g.s['phase'] == 'over': return
+        self.track(now); self.host_gone(now)
         s = g.s
         if not self.subs and now - self.touch > 120: return   # 没人看就暂停
         robot = lambda i: s['ps'][i]['bot'] or s['ps'][i]['auto']
@@ -240,7 +256,7 @@ class H(BaseHTTPRequestHandler):
         try:
             with r.lock:
                 if sum(x['mid'] == m['id'] for x in r.subs) >= 4: return self.send(429, dict(err='打开的页面太多'))
-                r.subs.append(s); [r.since.pop(x['id'], None) for x in r.seats(m)]; r.push()
+                r.subs.append(s); r.push()
             self.send_response(200); self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
             self.send_header('Cache-Control', 'no-cache, no-transform'); self.send_header('X-Accel-Buffering', 'no'); self.end_headers()
             while not r.dead:
