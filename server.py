@@ -22,7 +22,7 @@ def page():
 PAGE = page(); PAGE_GZ = gzip.compress(PAGE)
 BIND = []     # 实际监听的 [地址, 端口]，启动后填入
 MODE = 'lan'
-VERSION = '2026.12.26.2'
+VERSION = '0.008.00'      # 0.功能.修复；测试版以 0 开头
 MAX_ROOMS = int(os.environ.get('MAX_ROOMS', 60)); MAX_STREAMS, IDLE = MAX_ROOMS * 8, 2 * 3600
 ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 FACES = ['🐼', '🦊', '🐯', '🐸', '🐧', '🦄', '🐙', '🐲', '🐱', '🐶', '🐰', '🐷']

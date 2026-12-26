@@ -34,7 +34,11 @@ h1{color:#fff;text-align:center;margin:26px 0 4px;font-size:34px;letter-spacing:
 .t .bar{position:absolute;z-index:1;display:flex;align-items:center;justify-content:center;background:var(--g)}.t .bar svg{width:calc(var(--c)*.25);height:calc(var(--c)*.25);filter:drop-shadow(0 0 1px #fff)}.t .bar svg.ht{width:calc(var(--c)*.34);height:calc(var(--c)*.34)}
 .b .bar{left:0;right:0;top:0;height:calc(var(--c)*.28)}.u .bar{left:0;right:0;bottom:0;height:calc(var(--c)*.28)}
 .l .bar{top:0;bottom:0;right:0;width:calc(var(--c)*.28);flex-direction:column}.r .bar{top:0;bottom:0;left:0;width:calc(var(--c)*.28);flex-direction:column}
-.t .ow{position:absolute;inset:0;border:calc(var(--c)*.065) solid var(--o);background:color-mix(in srgb,var(--o) 16%,transparent);pointer-events:none}
+.t .ow{position:absolute;inset:0;border:calc(var(--c)*.085) solid var(--o);background:color-mix(in srgb,var(--o) 24%,transparent);pointer-events:none}
+.t.has .pr{position:relative;z-index:1;background:var(--o);color:#fff;border-radius:calc(var(--c)*.08);padding:0 calc(var(--c)*.06)}
+.t .who{position:absolute;z-index:2;width:calc(var(--c)*.42);height:calc(var(--c)*.42);display:grid;place-items:center;border-radius:50%;background:#fff;border:calc(var(--c)*.055) solid var(--o);font-size:calc(var(--c)*.25);line-height:1;pointer-events:none}.who .av{width:100%;height:100%;display:block}
+.b .who{top:calc(var(--c)*.3);right:calc(var(--c)*.03)}.u .who{bottom:calc(var(--c)*.3);right:calc(var(--c)*.03)}.l .who{left:calc(var(--c)*.03);top:calc(var(--c)*.03)}.r .who{right:calc(var(--c)*.03);top:calc(var(--c)*.03)}
+.dot{display:inline-grid;place-items:center;width:1.75em;height:1.75em;border-radius:50%;border:3px solid var(--o);background:#fff;vertical-align:middle;line-height:1}.dot .av{width:100%;height:100%;display:block}
 .t.m .art,.t.m .bar{filter:grayscale(1);opacity:.45}.t.m:after{content:"押";position:absolute;right:2px;bottom:1px;background:#444;color:#fff;border-radius:3px;padding:0 2px;font-size:.75em}
 .t.hi{z-index:2;animation:hi 1s ease-in-out infinite alternate}@keyframes hi{from{box-shadow:inset 0 0 0 2px var(--gold)}to{box-shadow:inset 0 0 0 4px var(--red)}}
 #mid{grid-area:2/2/calc(var(--n) + 2)/calc(var(--n) + 2);display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;padding:1cqw;text-align:center;position:relative;min-width:0;min-height:0;overflow:hidden;background:radial-gradient(circle at 50% 40%,#dff3fb,#a9d9ee)}
