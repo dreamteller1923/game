@@ -98,10 +98,15 @@ function lobby(){const host=V.host===ME.id;$('lc').textContent=V.code;$('ms').in
  $('oh').textContent=['骰子完全随机，无任何补助。','骰子始终公平。只照顾明显落后的最后一名（5 人以上为最后两名）：过起点多领 500，租金减 10%，可领走全部公益金。','骰子始终公平。落后的最后一名（5 人以上为最后两名）：过起点多领 1000，租金减 25%，可领走全部公益金。两人局力度会偏大。'][V.opts.aid]}
 // 用 localhost 打开时，发给朋友的链接要换成局域网地址
 const isLocal=/^(localhost|127\.|\[::1\])/.test(location.hostname),base=()=>isLocal&&lanUrl?lanUrl:location.origin;
-fetch('/info').then(r=>r.json()).then(j=>{if(j.lan&&j.lan[0]){lanUrl=j.lan[0];if(isLocal&&!ME&&location.hash.length<2)return location.replace(lanUrl+'/');$('lan').hidden=false;$('lan').textContent='同一 Wi-Fi 的朋友可直接打开 '+(isLocal?j.lan.join(' 或 '):location.origin)}else if(isLocal){$('lan').hidden=false;$('lan').textContent='⚠️ 当前地址只能在这台电脑上打开。没有找到局域网地址，请确认电脑已连上 Wi-Fi 后重启游戏。'}}).catch(()=>{});
+function showLan(a){$('lan').hidden=false;$('lan').textContent=a.length?'同一 Wi-Fi 的朋友可打开 '+a.join(' 或 '):'⚠️ 当前地址只能在这台电脑上打开。没有找到局域网地址，请确认电脑已连上 Wi-Fi。'}
+async function info(){try{const j=await(await fetch('/info')).json();$('ver').textContent='版本 '+j.v;if(isLocal){lanUrl=j.lan[0]||lanUrl;showLan(j.lan.length?j.lan:lanUrl?[lanUrl]:[])}else if(j.lan.length)showLan([location.origin])}catch(e){}}
+info().then(()=>{if(isLocal&&lanUrl&&!ME&&location.hash.length<2)location.replace(lanUrl+'/')});
 $('ms').onclick=e=>{if(e.target.dataset.pic)$('upf').click();const k=e.target.dataset.k;if(k)act('kick',{id:k})};$('ab').onclick=()=>act('addbot');$('go').onclick=()=>act('start');
 $('om').onchange=$('oa').onchange=$('op').onchange=()=>act('opts',{minutes:+$('om').value,aid:+$('oa').value,map:$('op').value});
-$('cp').onclick=async()=>{const u=base()+'/#'+ME.room;try{await navigator.clipboard.writeText(u);toast('已复制，发给朋友吧')}catch(e){prompt('复制这个链接',u)}};
+async function copy(t){try{await navigator.clipboard.writeText(t);return true}catch(e){}const x=document.createElement('textarea');x.value=t;x.style.cssText='position:fixed;opacity:0';document.body.append(x);x.select();let ok=false;try{ok=document.execCommand('copy')}catch(e){}x.remove();return ok}
+// 本地地址绝不复制给别人：先现查局域网地址，查不到就请房主填写
+$('cp').onclick=async()=>{await info();if(isLocal&&!lanUrl){const v=(prompt('没有自动找到局域网地址。请输入这台电脑的 IP（Windows 在命令行运行 ipconfig，看“IPv4 地址”）','192.168.')||'').trim();if(!/^\d{1,3}(\.\d{1,3}){3}$/.test(v)||v.startsWith('127.'))return toast('没有复制：需要局域网 IP，127.0.0.1 别人打不开');lanUrl='http://'+v+':'+location.port;showLan([lanUrl])}
+ const u=base()+'/#'+ME.room;if(await copy(u))toast('已复制 '+u);else prompt('复制这个链接',u)};
 function leave(){if(ES)ES.close();ES=null;if(ME&&!(V&&V.game&&V.game.phase!=='over'))store.del('me:'+ME.room);ME=V=null;history.replaceState(0,'',location.pathname);home()}
 $('lv').onclick=async()=>{await act('leave');leave()};$('qt').onclick=async()=>{if(V.game.phase==='over'||confirm('电脑会替你继续玩。用原链接重新打开可以接回来。')){await act('leave');leave()}};
 function render(){const g=V.game,me=mi();tokens();

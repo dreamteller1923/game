@@ -1,6 +1,6 @@
 """大富翁联机服务：仅用 Python 标准库。HTTP POST 操作 + SSE 推送。
 
-局域网：python3 server.py            云端：python3 server.py --mode cloud（或设置 PORT / TRUST_PROXY，自动识别）
+局域网：python3 server.py            云端：python3 server.py --mode cloud（设置了 TRUST_PROXY 或在 Render 上会自动识别）
 环境变量：MODE、HOST、PORT、DATA_DIR、TRUST_PROXY、MAX_ROOMS。
 """
 import argparse, base64, gzip, hashlib, ipaddress, json, os, queue, random, re, secrets, signal, socket, sys, threading, time
@@ -20,7 +20,9 @@ def page():
     return (rd('index.html').replace('/*CSS*/', rd('style.css')).replace('/*ART*/', rd('art.js')).replace('/*APP*/', rd('app.js'))
             .replace('/*MAPS*/{}', json.dumps(maps, ensure_ascii=False))).encode()
 PAGE = page(); PAGE_GZ = gzip.compress(PAGE)
-LAN = []      # 局域网模式下可供其他设备访问的地址
+BIND = []     # 实际监听的 [地址, 端口]，启动后填入
+MODE = 'lan'
+VERSION = '2026.12.26'
 MAX_ROOMS = int(os.environ.get('MAX_ROOMS', 60)); MAX_STREAMS, IDLE = MAX_ROOMS * 8, 2 * 3600
 ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 FACES = ['🐼', '🦊', '🐯', '🐸', '🐧', '🦄', '🐙', '🐲', '🐱', '🐶', '🐰', '🐷']
@@ -205,7 +207,10 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, PAGE_GZ if gz else PAGE, 'text/html; charset=utf-8', [*([('Content-Encoding', 'gzip')] if gz else []), ('Vary', 'Accept-Encoding'),('Referrer-Policy', 'no-referrer'), ('X-Frame-Options', 'DENY'),
                 ('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'")])
         if u.path == '/health': return self.send(200, dict(ok=True))
-        if u.path == '/info': return self.send(200, dict(lan=LAN))
+        if u.path == '/info': 
+            # 云端不对外暴露内网地址；但在本机直接打开时一律给出，避免复制出别人打不开的链接
+            local = self.client_address[0].startswith('127.') and not os.environ.get('TRUST_PROXY')
+            return self.send(200, dict(lan=lan_urls() if MODE == 'lan' or local else [], v=VERSION))
         if u.path.startswith('/avatar/'):
             a = u.path.split('/')[2:]; r = ROOMS.get(a[0]) if len(a) == 3 else None
             p = r and next((m['pic'] for m in list(r.members) if m['id'] == a[1] and m.get('pic')), None)
@@ -265,18 +270,33 @@ class H(BaseHTTPRequestHandler):
 
 class S(ThreadingHTTPServer):
     daemon_threads = True; request_queue_size = 64
+    allow_reuse_address = os.name != 'nt'        # Windows 上开启会让新旧两个进程同时占用端口，浏览器仍连到旧版
     def handle_error(self, *a): pass
 
+VIRTUAL = re.compile(r'^(docker|br-|veth|virbr|vmnet|vbox|utun|tun|tap|wg|ppp|rmnet|ccmni|zt|tailscale)', re.I)   # 虚拟网卡、VPN、手机蜂窝网络
 def lan_ips():
-    """本机的局域网 IPv4 地址，默认出口网卡排在最前。"""
-    ips = []
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as x: x.connect(('10.255.255.255', 1)); ips.append(x.getsockname()[0])   # UDP connect 不会真的发包
+    """本机的局域网 IPv4 地址，最可能可用的排在最前。每次现查，换 Wi-Fi 后不用重启。"""
+    found = []                                   # (是否虚拟网卡, ip)
+    try:                                         # Linux / macOS / 安卓：逐个网卡读取
+        import fcntl, struct
+        code = 0xc0206921 if sys.platform == 'darwin' else 0x8915
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as x:
+            for _, n in socket.if_nameindex():
+                try: found.append((bool(VIRTUAL.match(n)), socket.inet_ntoa(fcntl.ioctl(x.fileno(), code, struct.pack('256s', n[:15].encode()))[20:24])))
+                except OSError: pass
+    except (ImportError, OSError, AttributeError): pass
+    for dst in ('192.168.255.255', '10.255.255.255', '172.31.255.255'):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as x: x.connect((dst, 1)); found.append((False, x.getsockname()[0]))   # UDP connect 不会真的发包
+        except OSError: pass
+    try: found += [(False, ip) for ip in socket.gethostbyname_ex(socket.gethostname())[2]]      # Windows 主要靠这一步
     except OSError: pass
-    try: ips += socket.gethostbyname_ex(socket.gethostname())[2]
-    except OSError: pass
-    ok = lambda a: (a := ipaddress.ip_address(a)).is_private and not a.is_loopback and not a.is_link_local
-    return [a for a in dict.fromkeys(ips) if ok(a) and not a.startswith(('198.18.', '198.19.'))]      # 198.18/15 是代理软件的虚拟网卡
+    virt = {ip for v, ip in found if v}
+    def ok(ip):
+        a = ipaddress.ip_address(ip)
+        return a.is_private and not (a.is_loopback or a.is_link_local or a.is_unspecified) and not ip.startswith(('198.18.', '198.19.'))   # 198.18/15 是代理软件的虚拟网卡
+    return sorted((ip for ip in dict.fromkeys(ip for _, ip in found) if ok(ip)), key=lambda ip: (ip in virt, not ip.startswith('192.168.')))
+def lan_urls(): return [f'http://{ip}:{BIND[1]}' for ip in lan_ips()] if BIND and BIND[0] in ('0.0.0.0', '') else []
 
 def save_all():
     for r in list(ROOMS.values()):
@@ -291,19 +311,19 @@ def main():
     ap.add_argument('--host', default=env('HOST', '0.0.0.0'), help='监听地址；放在本机反向代理后面时用 127.0.0.1')
     ap.add_argument('--port', type=int, default=int(env('PORT', 8221)))
     a = ap.parse_args()
-    mode = a.mode if a.mode in ('lan', 'cloud') else 'cloud' if env('PORT') or env('TRUST_PROXY') else 'lan'
+    mode = a.mode if a.mode in ('lan', 'cloud') else 'cloud' if env('TRUST_PROXY') or env('RENDER') else 'lan'
     for f in DATA.glob('*.json'):
         try:
             r = Room.load(json.loads(f.read_text(encoding='utf-8'))); ROOMS[r.code] = r
         except Exception as e: print('skip', f.name, repr(e))
     try: srv = S((a.host, a.port), H)
     except OSError as e: sys.exit(f'无法监听 {a.host}:{a.port}（{e.strerror}）。可用 --port 换一个端口。')
-    if mode == 'lan' and a.host == '0.0.0.0': LAN.extend(f'http://{ip}:{a.port}' for ip in lan_ips())
+    global MODE; MODE = mode; BIND[:] = [a.host, a.port]; lan = lan_urls() if mode == 'lan' else []
     threading.Thread(target=loop, daemon=True).start()
     def stop(*_): raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, stop)          # 云端重新部署、docker stop 时先存档
-    print(f'环游大富翁已启动（{mode}）', f'本机打开  http://localhost:{a.port}', *(f'手机等其他设备打开  {u}' for u in LAN),
-          *(['提示：localhost 和 127.0.0.1 只能在这台电脑上用，不要发给别人'] if LAN else ['没有找到局域网地址，其他设备暂时无法加入，请检查网络'] if mode == 'lan' else []), sep='\n', flush=True)
+    print(f'环游大富翁 {VERSION} 已启动（{mode}）', f'本机打开  http://localhost:{a.port}', *(f'手机等其他设备打开  {u}' for u in lan),
+          *(['提示：localhost 和 127.0.0.1 只能在这台电脑上用，不要发给别人'] if lan else ['没有找到局域网地址，其他设备暂时无法加入，请检查网络'] if mode == 'lan' else []), sep='\n', flush=True)
     try: srv.serve_forever()
     except KeyboardInterrupt: pass
     finally: save_all(); print('已保存对局并退出', flush=True)

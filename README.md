@@ -23,7 +23,7 @@ python3 server.py
 
 | 环境变量 | 默认 | 说明 |
 |---|---|---|
-| `MODE` / `--mode` | `auto` | `lan` 显示局域网地址；`cloud` 不暴露内网地址。设置了 `PORT` 或 `TRUST_PROXY` 时自动视为云端 |
+| `MODE` / `--mode` | `auto` | `lan` 显示局域网地址；`cloud` 不暴露内网地址。设置了 `TRUST_PROXY` 或在 Render 上运行时自动视为云端 |
 | `HOST` / `--host` | `0.0.0.0` | 监听地址 |
 | `PORT` / `--port` | `8221` | 端口 |
 | `DATA_DIR` | `./data` | 存档目录；正常退出时自动存档，重启后继续 |
