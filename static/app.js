@@ -119,7 +119,7 @@ function render(){const g=V.game,me=mi();tokens();
  const l=[...g.log.slice(-60).map(t=>`<div>${esc(t)}</div>`)].reverse().join(''),ch=V.chat.slice(-6).map(c=>`<div>💬 <b>${av(c.id,c.f)} ${esc(c.n)}</b>：${esc(c.t)}</div>`).reverse().join('');$('log').innerHTML=ch+l;
  if(!$('em').children.length)$('em').innerHTML=V.emotes.map(e=>`<button class="s" data-e="${e}">${e}</button>`).join('');
  const key=g.turn+'-'+g.round;if(g.turn===me&&key!==lastTurnKey&&g.phase==='roll'){beep(784,.12);beep(988,.18,'triangle',.12);{const b=put('',0,0);b.id='turn';b.style.cssText='--o:'+PC[me];b.textContent='轮到你了';gone(b,1400)}if(navigator.vibrate)try{navigator.vibrate(80)}catch(e){}}lastTurnKey=key;
- panel();if(dlgKind==='tile')tile(dlgKind_t);if(!$('tip').hidden)drawTip();
+ panel();if(dlgKind==='tile')tile(dlgKind_t);if(!$('tip').hidden)drawTip();if(dlgKind==='guide')guide();
  if(g.phase==='over'&&!seenOver){seenOver=true;over()}}
 let dlgKind_t=0;
 $('em').onclick=e=>{const x=e.target.dataset.e;if(x)act('emote',{e:x})};$('cf').onsubmit=e=>{e.preventDefault();const t=$('ci').value.trim();if(t){act('chat',{t});$('ci').value=''}};
@@ -144,13 +144,35 @@ $('act').onclick=async e=>{const b=e.target.closest('[data-a]');if(!b||b.disable
  if(a==='bust'&&!confirm(V.game.ps[mi()].re?'清算全部资产，带 7500 现金东山再起（仅此一次）？':'确定破产出局吗？'))return;if(b.dataset.v)d.v=+b.dataset.v;if(b.dataset.id)d.id=+b.dataset.id;b.disabled=true;if(!await act(a,d))b.disabled=false};
 setInterval(()=>{if(!V||!V.game||$('game').hidden)return;const g=V.game,n=Date.now()/1000-skew,dl=g.trade?g.trade.dl:g.deadline,t=$('tb');if(t)t.style.width=g.phase==='over'?0:Math.max(0,Math.min(100,(dl-n)/45*100))+'%';
  const Q=g.end_at-n,m=Math.max(0,Math.floor(Q/60)),s=Math.max(0,Math.floor(Q%60));$('clk').innerHTML=`第 ${g.round} 轮 · ${!g.end_at?'不限时':Q>0?`剩 ${m}:${String(s).padStart(2,'0')}`:'最后一轮'} · <span id="pool">公益金 ${g.pool}</span>`},300);
-function open_(k,h){dlgKind=k;const d=$('dlg');d.innerHTML=h;if(!d.open)d.showModal()}function close_(){dlgKind='';$('dlg').close()}
+function open_(k,h){dlgKind=k;const d=$('dlg');d.classList.toggle('wide',k==='guide');d.innerHTML=h;if(!d.open)d.showModal()}function close_(){dlgKind='';$('dlg').close()}
 $('dlg').onclose=()=>dlgKind='';$('dlg').onclick=e=>{if(e.target===$('dlg')||e.target.dataset.x)close_()};
 const X='<button data-x="1" style="width:100%;margin-top:12px">关闭</button>';
+// 特殊格的功能说明，地块详情与图鉴共用
+const fnText=(b,m,pool)=>({go:`经过或停在这里领 ${MAPS[m].go}。`,jail:'路过无事。入狱后掷对子、付 500 或用出狱卡离开，第三次仍失败则付 500。',park:`停在这里领取一半公益金${pool===undefined?'':`（现有 ${pool}）`}；受扶弱照顾的玩家可全部领走。`,gift:'停在这里得 1000，其他每位玩家各得 200。',gojail:'直接进监狱，不领起点奖金。',chance:'抽一张机会卡。',chest:'抽一张命运卡。',tax:'缴 '+b.amt+'，进入公益金。'})[b.k];
+// ---- 图鉴：全部地块与卡牌，任何时候都能看 ----
+let gTab='land',gMap='',gHtml='';
+const GN={A:'棕',B:'浅蓝',C:'粉',D:'橙',E:'红',F:'黄',G:'绿',H:'深蓝',I:'紫',J:'青'};
+const cardFx=(k,v)=>k==='cash'?(v>0?['good',`得 ${v}`]:['bad',`付 ${-v}，进入公益金`]):k==='each'?(v>0?['good',`共得 ${v}，由其他玩家平分支付`]:['bad',`共付 ${-v}，其他玩家平分`]):k==='repair'?['bad',`每栋房付 ${v[0]}，每座酒店付 ${v[1]}，进入公益金`]:k==='jail'?['bad','直接进监狱，不领起点奖金']:k==='card'?['good','得到一张出狱卡，可留着用']:k==='back'?['',`后退 ${v} 格，并执行那一格的效果`]:['',v==='起点'?'前进到起点并领取奖金':`前进到${v}，途经起点照领奖金，到达后执行该格效果`];
+function guide(){const g=V&&V.game;if(!MAPS[gMap])gMap=g?g.map:V&&MAPS[V.opts.map]?V.opts.map:V&&V.members.length<4?'std':'big';
+ const M=MAPS[gMap],B=M.board,live=g&&g.map===gMap,who=t=>live&&g.pr[t].o>=0?` <span class="dot" style="--o:${PC[g.pr[t].o]}" title="${esc(g.ps[g.pr[t].o].name)}">${av(g.ps[g.pr[t].o].id,g.ps[g.pr[t].o].face)}</span>`:'';
+ const tab=(k,t)=>`<button class="s ${gTab===k?'on':''}" data-gt="${k}" aria-pressed="${gTab===k}">${t}</button>`,maps=`<div class="row gm">地图 ${Object.entries(MAPS).map(([k,m])=>`<button class="s ${gMap===k?'on':''}" data-gm="${k}" aria-pressed="${gMap===k}">${m.n} ${m.board.length} 格</button>`).join('')}</div>`;
+ const name=(t)=>`<th scope="row"><div class="gn">${ART.svg(B[t].n)}<div>${B[t].n}${who(t)}<small>¥${B[t].price}</small></div></div></th>`,of=k=>B.map((b,t)=>t).filter(t=>B[t].k===k);
+ const table=(c,title,note,head,rows)=>`<section style="--g:${c}"><h4>${title}<span>${note}</span></h4><table><thead><tr><th></th>${head.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></section>`;
+ let h;
+ if(gTab==='land'){const gs=[...new Set(of('street').map(t=>B[t].g))];h=maps+'<p class="mut">城市名下方是地价，右侧是别人停下时付的过路费。集齐同色后，空地过路费翻倍，并可以盖房。抵押可得地价的一半，赎回付 55%。'+(live?'头像表示当前主人。':'')+'</p>'
+   +gs.map(k=>{const ts=of('street').filter(t=>B[t].g===k);return table(GC[k],GN[k]+'色组',`盖房每栋 ${B[ts[0]].cost}`,['空地','1 栋','2 栋','3 栋','4 栋','酒店'],ts.map(t=>`<tr>${name(t)}${B[t].rent.map(x=>`<td>${x}</td>`).join('')}</tr>`).join(''))}).join('')
+   +table(GC.R,'交通枢纽','按主人拥有的数量收费',['1 个','2 个','3 个','4 个'],of('rail').map(t=>`<tr>${name(t)}${[0,1,2,3].map(k=>`<td>${RAIL*2**k}</td>`).join('')}</tr>`).join(''))
+   +table(GC.U,'公用事业','按骰子点数收费',M.util.map((x,k)=>k+1+' 个'),of('util').map(t=>`<tr>${name(t)}${M.util.map(x=>`<td>点数×${x}</td>`).join('')}</tr>`).join(''))}
+ else if(gTab==='fn'){const seen={};B.forEach(b=>{if(!b.price)(seen[b.n]=seen[b.n]||[b,0])[1]++});h=maps+'<div class="gl">'+Object.values(seen).map(([b,n])=>`<div>${ART.svg(b.n)}<div><b>${b.n}</b> <span class="mut">${n} 格</span><p>${fnText(b,gMap,live?g.pool:undefined)}</p></div></div>`).join('')+'</div>'}
+ else{const n=gTab==='chance'?'机会':'命运',C=CARDS[gTab];h=`<p class="mut">共 ${C.length} 张，洗牌后依次抽，全部抽完才重新洗牌，所以一叠抽完之前不会重复。</p><div class="gl">`+C.map(([t,k,v])=>{const[c,x]=cardFx(k,v);return`<div>${ART.svg(n)}<div><b>${esc(t)}</b><p class="${c}">${x}</p></div></div>`}).join('')+'</div>'}
+ h=`<div class="gh"><div class="row"><h3 class="sp" style="margin:0">📖 图鉴</h3><button class="s" id="gx" data-x="1">关闭</button></div><div class="row gt">${tab('land','地块价格')}${tab('fn','特殊格')}${tab('chance','机会')}${tab('chest','命运')}</div></div>${h}`;if(dlgKind!=='guide'||gHtml!==h)open_('guide',gHtml=h);guideTurn()}
+// 看图鉴时轮到自己，关闭按钮会变成提醒
+function guideTurn(){const x=$('gx');if(dlgKind!=='guide'||!x)return;const g=V&&V.game,m=g&&g.phase!=='over'&&(g.trade?g.trade.to===mi():g.phase==='auction'?mi()>=0&&!g.ps[mi()].out&&!g.auc.passed.includes(mi())&&g.auc.lead!==mi():g.turn===mi());x.textContent=m?(g.phase==='auction'?'正在拍卖，返回游戏':'轮到你了，返回游戏'):'关闭';x.classList.toggle('p',!!m)}
+document.addEventListener('click',e=>{const d=e.target.dataset||{};if(d.guide){gMap='';guide()}else if(d.gt||d.gm){if(d.gt)gTab=d.gt;else gMap=d.gm;guide();$('dlg').scrollTop=0}});
 // 地块详情：手机点击（弹窗）与电脑悬停（浮层）共用同一份内容
 const card=b=>`<div class="tc" style="--g:${GC[b.g]||'var(--gold)'}">${ART.svg(b.n,'big')}</div>`;
 function detail(i){const b=BOARD[i],g=V.game,r=g.pr[i],here=g.ps.filter(p=>!p.out&&p.pos===i),who=here.length?`<p class="mut">在这里：${here.map(p=>av(p.id,p.face)+' '+esc(p.name)).join('、')}</p>`:'';
- if(!r)return card(b)+`<h3>${b.n}</h3><p>${{go:`经过或停在这里领 ${MAPS[MAP].go}。`,jail:'路过无事。入狱后掷对子、付 500 或用出狱卡离开，第三次仍失败则付 500。',park:`停在这里领取一半公益金（现有 ${g.pool}）；受扶弱照顾的玩家可全部领走。`,gift:'停在这里得 1000，其他每位玩家各得 200。',gojail:'直接进监狱，不领起点奖金。',chance:'抽一张机会卡。',chest:'抽一张命运卡。',tax:'缴 '+b.amt+'，进入公益金。'}[b.k]}</p>`+who;
+ if(!r)return card(b)+`<h3>${b.n}</h3><p>${fnText(b,MAP,g.pool)}</p>`+who;
  const G=BOARD.map((x,t)=>t).filter(t=>BOARD[t].g===b.g),n=r.o<0?0:G.filter(t=>g.pr[t].o===r.o).length,all=n===G.length;let rows;
  if(b.k==='street')rows=[['空地',b.rent[0]],['集齐同色',b.rent[0]*2],...[1,2,3,4].map(k=>[k+' 栋房',b.rent[k]]),['酒店',b.rent[5]]].map((x,k)=>[...x,r.o>=0&&!r.m&&(r.h?k===r.h+1:k===(all?1:0))]);
  else if(b.k==='rail')rows=[1,2,3,4].map(k=>[`拥有 ${k} 个交通枢纽`,RAIL*2**(k-1),k===n&&!r.m]);else rows=MAPS[MAP].util.map((x,k)=>[`拥有 ${k+1} 个`,'点数×'+x,k+1===n&&!r.m]);

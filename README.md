@@ -51,7 +51,7 @@ python3 server.py
 在首页点“上传图片作为头像”，或在等待开局时点“换头像”。图片在浏览器里居中裁成 128×128 再上传，原图和照片里的位置信息不会离开设备；头像随房间保存，房间失效后一起删除。
 
 ## 开发
-- 版本号格式为 `0.功能.修复`（如 `0.008.00`），测试版以 0 开头，写在 `server.py` 的 `VERSION`
+- 版本号格式为 `0.功能.修复`（如 `0.009.00`），测试版以 0 开头，写在 `server.py` 的 `VERSION`
 - 规则与头像测试：`python3 -m unittest test_rules test_avatar`
 - 平衡模拟：`python3 sim.py 1000 6 big`
 - 界面测试（需要 playwright）：`python test_ui.py 截图目录`，可用 `CHROMIUM` 指定浏览器路径
