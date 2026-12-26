@@ -276,7 +276,7 @@ def lan_ips():
     try: ips += socket.gethostbyname_ex(socket.gethostname())[2]
     except OSError: pass
     ok = lambda a: (a := ipaddress.ip_address(a)).is_private and not a.is_loopback and not a.is_link_local
-    return [a for a in dict.fromkeys(ips) if ok(a)]
+    return [a for a in dict.fromkeys(ips) if ok(a) and not a.startswith(('198.18.', '198.19.'))]      # 198.18/15 是代理软件的虚拟网卡
 
 def save_all():
     for r in list(ROOMS.values()):
@@ -302,7 +302,8 @@ def main():
     threading.Thread(target=loop, daemon=True).start()
     def stop(*_): raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, stop)          # 云端重新部署、docker stop 时先存档
-    print(f'环游大富翁已启动（{mode}）', f'本机打开  http://localhost:{a.port}', *(f'同一 Wi-Fi 的设备打开  {u}' for u in LAN), sep='\n', flush=True)
+    print(f'环游大富翁已启动（{mode}）', f'本机打开  http://localhost:{a.port}', *(f'手机等其他设备打开  {u}' for u in LAN),
+          *(['提示：localhost 和 127.0.0.1 只能在这台电脑上用，不要发给别人'] if LAN else ['没有找到局域网地址，其他设备暂时无法加入，请检查网络'] if mode == 'lan' else []), sep='\n', flush=True)
     try: srv.serve_forever()
     except KeyboardInterrupt: pass
     finally: save_all(); print('已保存对局并退出', flush=True)

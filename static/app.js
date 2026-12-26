@@ -98,7 +98,7 @@ function lobby(){const host=V.host===ME.id;$('lc').textContent=V.code;$('ms').in
  $('oh').textContent=['骰子完全随机，无任何补助。','骰子始终公平。只照顾明显落后的最后一名（5 人以上为最后两名）：过起点多领 500，租金减 10%，可领走全部公益金。','骰子始终公平。落后的最后一名（5 人以上为最后两名）：过起点多领 1000，租金减 25%，可领走全部公益金。两人局力度会偏大。'][V.opts.aid]}
 // 用 localhost 打开时，发给朋友的链接要换成局域网地址
 const isLocal=/^(localhost|127\.|\[::1\])/.test(location.hostname),base=()=>isLocal&&lanUrl?lanUrl:location.origin;
-fetch('/info').then(r=>r.json()).then(j=>{if(j.lan&&j.lan[0]){lanUrl=j.lan[0];$('lan').hidden=false;$('lan').textContent='同一 Wi-Fi 的朋友可直接打开 '+(isLocal?j.lan.join(' 或 '):location.origin)}}).catch(()=>{});
+fetch('/info').then(r=>r.json()).then(j=>{if(j.lan&&j.lan[0]){lanUrl=j.lan[0];if(isLocal&&!ME&&location.hash.length<2)return location.replace(lanUrl+'/');$('lan').hidden=false;$('lan').textContent='同一 Wi-Fi 的朋友可直接打开 '+(isLocal?j.lan.join(' 或 '):location.origin)}else if(isLocal){$('lan').hidden=false;$('lan').textContent='⚠️ 当前地址只能在这台电脑上打开。没有找到局域网地址，请确认电脑已连上 Wi-Fi 后重启游戏。'}}).catch(()=>{});
 $('ms').onclick=e=>{if(e.target.dataset.pic)$('upf').click();const k=e.target.dataset.k;if(k)act('kick',{id:k})};$('ab').onclick=()=>act('addbot');$('go').onclick=()=>act('start');
 $('om').onchange=$('oa').onchange=$('op').onchange=()=>act('opts',{minutes:+$('om').value,aid:+$('oa').value,map:$('op').value});
 $('cp').onclick=async()=>{const u=base()+'/#'+ME.room;try{await navigator.clipboard.writeText(u);toast('已复制，发给朋友吧')}catch(e){prompt('复制这个链接',u)}};
