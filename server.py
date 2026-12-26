@@ -22,7 +22,7 @@ def page():
 PAGE = page(); PAGE_GZ = gzip.compress(PAGE)
 BIND = []     # 实际监听的 [地址, 端口]，启动后填入
 MODE = 'lan'
-VERSION = '0.009.00'      # 0.功能.修复；测试版以 0 开头
+VERSION = '0.010.00'      # 0.功能.修复；测试版以 0 开头
 MAX_ROOMS = int(os.environ.get('MAX_ROOMS', 60)); MAX_STREAMS, IDLE = MAX_ROOMS * 8, 2 * 3600
 ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 FACES = ['🐼', '🦊', '🐯', '🐸', '🐧', '🦄', '🐙', '🐲', '🐱', '🐶', '🐰', '🐷']
@@ -33,6 +33,7 @@ streams = threading.BoundedSemaphore(MAX_STREAMS)
 
 def clean(x, n): return re.sub(r'[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]', '', str(x or '')).strip()[:n]
 
+STALE = 75      # 网页每 20 秒报一次心跳（后台标签页会被浏览器放慢到每分钟一次），超过这么久没有就算离线
 AV_SIZE, AV_MAX = 128, 40_000      # 自定义头像：浏览器端已裁成 128×128 的 JPEG
 
 def jpeg_size(b):
@@ -50,6 +51,7 @@ class Room:
         self.code = code; self.lock = threading.RLock(); self.members = []; self.host = None
         self.opts = dict(minutes=60, aid=1, map='auto'); self.game = None; self.chat = []; self.subs = []
         self.touch = time.time(); self.bot_at = 0; self.saved = 0; self.dead = False
+        self.seen = {}; self.was = None      # 心跳时间；上次广播时的在线名单
     def dump(self):
         return dict(code=self.code, members=self.members, host=self.host, opts=self.opts, game=self.game and self.game.s, chat=self.chat, touch=self.touch)
     def save(self):
@@ -60,14 +62,18 @@ class Room:
         r = cls(d['code']); r.members, r.host, r.opts, r.chat, r.touch = d['members'], d['host'], d['opts'], d['chat'], d['touch']
         r.opts.setdefault('map', 'auto')
         r.game = Game(d['game']) if d['game'] else None
-        if r.game: r.game.s['deadline'] = time.time() + 60
         return r
     def by_secret(self, k): return next((m for m in self.members if k and m.get('key') and secrets.compare_digest(m['key'].encode(), k.encode())), None)
-    def online(self): return {s['mid'] for s in self.subs}
+    def online(self):
+        now = time.time(); on = {s['mid'] for s in self.subs if now - max(s['t'], self.seen.get(s['mid'], 0)) < STALE}
+        return on | {m['id'] for m in self.members if m.get('own') in on}
+    def seats(self, m): return [x for x in self.members if x is m or x.get('own') == m['id']]      # 同一台设备上的所有玩家
+    def seat(self, m, k):
+        x = next((x for x in self.seats(m) if x['id'] == (k or m['id'])), None); need(x, '不是这台设备上的玩家'); return x
     def push(self):
-        on = self.online()
+        on = self.was = self.online()
         v = dict(code=self.code, host=self.host, opts=self.opts, chat=self.chat, faces=FACES, emotes=EMOTES,
-                 members=[dict(id=m['id'], name=m['name'], face=m['face'], pic=m.get('pic', {}).get('v'), bot=m['bot'], on=m['bot'] or m['id'] in on) for m in self.members],
+                 members=[dict(id=m['id'], name=m['name'], face=m['face'], pic=m.get('pic', {}).get('v'), bot=m['bot'], own=m.get('own'), on=m['bot'] or m['id'] in on) for m in self.members],
                  game=self.game and self.game.view(time.time()))
         b = json.dumps(v, ensure_ascii=False, separators=(',', ':')).encode()
         for s in self.subs:
@@ -95,13 +101,24 @@ class Room:
     def idx(self, mid): return next((i for i, p in enumerate(self.game.s['ps']) if p['id'] == mid), None)
 
     def handle(self, m, a, d):
-        now = time.time(); self.touch = now; g = self.game
+        now = time.time(); self.touch = now; g = self.game; w = self.seat(m, d.get('as'))      # w：这次操作代表的玩家
         if a == 'chat':
-            t = clean(d.get('t'), 80); need(t, '说点什么吧'); self.chat = (self.chat + [dict(id=m['id'], n=m['name'], f=m['face'], t=t)])[-40:]
+            t = clean(d.get('t'), 80); need(t, '说点什么吧'); self.chat = (self.chat + [dict(id=w['id'], n=w['name'], f=w['face'], t=t)])[-40:]
         elif a == 'emote':
-            need(d.get('e') in EMOTES, '无效表情'); need(g, '游戏还没开始'); i = self.idx(m['id'])
+            need(d.get('e') in EMOTES, '无效表情'); need(g, '游戏还没开始'); i = self.idx(w['id'])
             if i is not None: g.ev('emote', p=i, e=d['e'])
-        elif a in ('opts', 'addbot', 'kick', 'start', 'again'):
+        elif a == 'addlocal':
+            need(not g, '游戏已开始'); x = self.add(d.get('name'), d.get('face')); x.update(own=m['id'], key=None)
+        elif a == 'kick':
+            need(not g, '游戏已开始'); x = next((x for x in self.members if x['id'] == d.get('id')), None); need(x and x is not m, '不能移除')
+            need(m['id'] == self.host or x.get('own') == m['id'], '只有房主可以操作')
+            out = {y['id'] for y in self.seats(x)}; self.members = [y for y in self.members if y['id'] not in out]
+        elif a == 'sub':                         # 没有超时，所以断线的人要由别人手动交给电脑
+            need(g and g.s['phase'] != 'over', '现在不能操作'); x = next((x for x in self.members if x['id'] == d.get('id')), None); i = x and self.idx(x['id'])
+            need(i is not None and not x['bot'] and not g.P(i)['out'], '对象无效')
+            need(x in self.seats(m) or x['id'] not in self.online(), '对方还在线，不能替 TA 托管')
+            if not g.P(i)['auto']: g.forfeit(i, now); g.log(f"💤 {x['name']} 由电脑托管")
+        elif a in ('opts', 'addbot', 'start', 'again'):
             need(m['id'] == self.host, '只有房主可以操作')
             if a == 'again':
                 need(g and g.s['phase'] == 'over', '本局还没结束'); self.game = None
@@ -111,47 +128,39 @@ class Room:
                     need(d.get('minutes') in (30, 60, 90, 0) and d.get('aid') in (0, 1, 2) and d.get('map') in ('auto', *MAPS), '无效设置')
                     self.opts = dict(minutes=d['minutes'], aid=d['aid'], map=d['map'])
                 elif a == 'addbot': self.add('🤖' + random.choice([b for b in BOTS if '🤖'+b not in {x['name'] for x in self.members}]), None, True)
-                elif a == 'kick':
-                    need(d.get('id') != self.host, '不能移除自己'); self.members = [x for x in self.members if x['id'] != d.get('id')]
                 else:
                     need(len(self.members) >= 2, '至少 2 人，可以添加电脑'); self.game = Game.new(self.members, now=now, **self.opts); self.save()
         elif a == 'leave':
             if g and g.s['phase'] != 'over':
-                i = self.idx(m['id'])
-                if i is not None: g.forfeit(i, now)
+                for x in self.seats(m):
+                    i = self.idx(x['id'])
+                    if i is not None: g.forfeit(i, now)
             else:
-                self.members = [x for x in self.members if x is not m]
-                if self.host == m['id']: self.host = next((x['id'] for x in self.members if not x['bot']), None)
+                out = self.seats(m); self.members = [x for x in self.members if x not in out]
+                if self.host == m['id']: self.host = next((x['id'] for x in self.members if not x['bot'] and not x.get('own')), None)
+        elif a == 'back':
+            need(g, '游戏还没开始'); ps = [p for p in g.s['ps'] if p['id'] in {x['id'] for x in self.seats(m)}]; al = all(p['auto'] or p['out'] for p in ps)
+            for p in ps:
+                if al or p['id'] == w['id']: p['auto'] = False
         else:
-            need(g, '游戏还没开始'); i = self.idx(m['id']); need(i is not None, '你是观众'); p = g.P(i)
-            if a != 'back': g.act(i, a, d, now)
-            p['miss'] = 0; p['auto'] = False
+            need(g, '游戏还没开始'); i = self.idx(w['id']); need(i is not None, '你是观众'); g.act(i, a, d, now); g.P(i)['auto'] = False
         self.push()
 
     def tick(self, now):
         g = self.game
         if not g or g.s['phase'] == 'over': return
-        s = g.s; on = self.online()
-        if not on and now - self.touch > 120: s['deadline'] = max(s['deadline'], now + 30); return   # 没人看就暂停
+        s = g.s
+        if not self.subs and now - self.touch > 120: return   # 没人看就暂停
         robot = lambda i: s['ps'][i]['bot'] or s['ps'][i]['auto']
         did = False
         if s['phase'] == 'auction':
             x = s['auc']
-            if now >= s['deadline']: g._hammer(now); did = True
-            elif now >= max(self.bot_at, s['busy']):
+            if now >= max(self.bot_at, s['busy']):
                 c = [i for i in g.alive() if robot(i) and i not in x['passed'] and i != x['lead']]
                 if c: bot.step(g, random.choice(c), now); did = True
         else:
-            i = bot.actor(g); p = s['ps'][i]
-            dl = s['trade']['dl'] if s['trade'] else s['deadline']
-            if robot(i):
-                if now >= max(self.bot_at, s['busy'] + 0.5): bot.step(g, i, now); did = True
-            elif now >= dl or (p['id'] not in on and now >= dl - 25):
-                p['miss'] += 1
-                if p['miss'] >= 2: p['auto'] = True; g.log(f"{p['name']} 暂时离开，电脑托管中")
-                if s['trade']: g.act(i, 'reject', None, now)
-                else: bot.step(g, i, now)
-                did = True
+            i = bot.actor(g)                     # 真人不限时，只有电脑和托管的玩家自动行动
+            if robot(i) and now >= max(self.bot_at, s['busy'] + 0.5): bot.step(g, i, now); did = True
         if did:
             self.bot_at = now + random.uniform(0.7, 1.3); self.push()
             if now - self.saved > 10 or s['phase'] == 'over': self.save()
@@ -163,6 +172,7 @@ def loop():
             try:
                 with r.lock:
                     r.tick(now)
+                    if r.subs and r.was != r.online(): r.push()
                     if r.subs: r.touch = now
                     elif now - r.touch > IDLE:
                         with RL: ROOMS.pop(r.code, None)
@@ -221,7 +231,7 @@ class H(BaseHTTPRequestHandler):
         r = ROOMS.get(q.get('room', '').upper()); m = r and r.by_secret(q.get('key', ''))
         if not m: return self.send(403, dict(err='房间不存在或已失效'))
         if not streams.acquire(blocking=False): return self.send(503, dict(err='服务器满了'))
-        s = dict(q=queue.Queue(), mid=m['id'])
+        s = dict(q=queue.Queue(), mid=m['id'], t=time.time())
         try:
             with r.lock:
                 if sum(x['mid'] == m['id'] for x in r.subs) >= 4: return self.send(429, dict(err='打开的页面太多'))
@@ -229,7 +239,7 @@ class H(BaseHTTPRequestHandler):
             self.send_response(200); self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
             self.send_header('Cache-Control', 'no-cache, no-transform'); self.send_header('X-Accel-Buffering', 'no'); self.end_headers()
             while not r.dead:
-                try: b = b'data: ' + s['q'].get(timeout=15) + b'\n\n'
+                try: b = b'data: ' + s['q'].get(timeout=5) + b'\n\n'
                 except queue.Empty: b = b': ping\n\n'
                 self.wfile.write(b); self.wfile.flush()
         except OSError: pass
@@ -263,7 +273,8 @@ class H(BaseHTTPRequestHandler):
                 r.touch = time.time(); r.push(); return dict(room=r.code, key=m['key'], id=m['id'])
             need(path in ('/act', '/avatar'), '未知接口'); m = r.by_secret(str(d.get('key', ''))); need(m, '身份失效，请重新加入')
             if path == '/avatar':
-                need(LIM.ok(('pic', m['id']), 6, 60), '换得太快了'); r.set_pic(m, d.get('img')); return dict(ok=1)
+                need(LIM.ok(('pic', m['id']), 6, 60), '换得太快了'); r.set_pic(r.seat(m, d.get('as')), d.get('img')); return dict(ok=1)
+            r.seen[m['id']] = time.time()
             if d.get('a') == 'ping': return dict(ok=1)
             if d.get('a') in ('chat', 'emote'): need(LIM.ok(('chat', m['id']), 8, 10), '说得太快了')
             r.handle(m, str(d.get('a')), d); return dict(ok=1)

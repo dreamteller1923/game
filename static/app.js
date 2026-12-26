@@ -11,14 +11,16 @@ const img=s=>`<img class="av" alt="" src="${s}">`;
 function av(id,f){const m=V&&V.members.find(m=>m.id===id);return m&&m.pic?img(`/avatar/${V.code}/${m.id}/${m.pic}`):esc(f)}
 async function shrink(file){const b=await createImageBitmap(file),c=document.createElement('canvas'),s=Math.min(b.width,b.height),x=c.getContext('2d');c.width=c.height=128;x.fillStyle='#fff';x.fillRect(0,0,128,128);x.imageSmoothingQuality='high';
  x.drawImage(b,(b.width-s)/2,(b.height-s)/2,s,s,0,0,128,128);b.close();return c.toDataURL('image/jpeg',.85).split(',')[1]}
-const sendPic=p=>post('/avatar',{room:ME.room,key:ME.key,img:p});
+const sendPic=(p,as)=>post('/avatar',{room:ME.room,key:ME.key,img:p,as});let picFor='';      // picFor：正在给本机的哪位玩家换头像
 $('upf').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;let p;try{p=await shrink(f)}catch(x){return toast('这张图片打不开，换一张 JPG 或 PNG 试试')}
+ if(ME&&picFor&&picFor!==ME.id)try{await sendPic(p,picFor);return toast('头像已更新')}catch(x){return toast(x.message)}
  mypic=p;usePic=true;store.set('pic',p);store.set('usepic','1');if(ME)try{await sendPic(p);toast('头像已更新')}catch(x){toast(x.message)}else home()};
 $('upb').onclick=()=>{if(mypic&&!usePic){usePic=true;store.set('usepic','1');home()}else $('upf').click()};
 function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',2600)}
 function beep(f,d=.09,ty='triangle',w=0){if(mute)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+w;o.type=ty;o.frequency.value=f;g.gain.setValueAtTime(.12,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d)}catch(e){}}
 async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw Error(j.err||'服务器没有响应');return j}
-async function act(a,d={}){try{await post('/act',{room:ME.room,key:ME.key,a,...d});return true}catch(e){toast(e.message);return false}}
+// as：代表本机哪位玩家操作，默认是当前该行动的那位
+async function act(a,d={},as){if(!as&&V&&V.game){const i=mi();if(i>=0)as=V.game.ps[i].id}try{await post('/act',{room:ME.room,key:ME.key,a,as,...d});return true}catch(e){toast(e.message);return false}}
 function show(w){for(const i of['home','lobby','game'])$(i).hidden=i!==w}
 function home(){show('home');$('faces').innerHTML=FACES.map(f=>`<button data-f="${f}" class="${f===face&&!usePic?'on':''}">${f}</button>`).join('');$('upb').className='up'+(usePic?' on':'');$('upb').innerHTML=mypic?img('data:image/jpeg;base64,'+mypic)+(usePic?'正在使用我的图片 · 点击更换':'使用我的图片'):'📷 上传图片作为头像'}
 $('faces').onclick=e=>{const f=e.target.dataset.f;if(f){face=f;usePic=false;store.set('usepic','0');home()}};
@@ -27,12 +29,12 @@ $('mk').onclick=()=>enter('/create');$('jn').onclick=()=>enter('/join',$('cd').v
 function connect(){if(ES)ES.close();lastEv=-1;q=[];const es=ES=new EventSource(`/events?room=${ME.room}&key=${encodeURIComponent(ME.key)}`);let got=false;
  es.onmessage=e=>{got=true;q.push(JSON.parse(e.data));pump()};
  es.onerror=()=>{if(es.readyState===2){if(!got){store.del('me:'+ME.room);$('cd').value=ME.room;ME=null;ES=null;home();toast('房间已失效，请重新加入')}else setTimeout(()=>ES===es&&connect(),2500)}else toast('正在重新连接…')}}
-setInterval(()=>{if(ME&&V&&!document.hidden)post('/act',{room:ME.room,key:ME.key,a:'ping'}).catch(()=>{})},240000);
+setInterval(()=>{if(ME&&V)post('/act',{room:ME.room,key:ME.key,a:'ping'}).catch(()=>{})},20000);
 const wait=ms=>new Promise(r=>setTimeout(r,document.hidden?0:ms));
 async function pump(){if(busy)return;busy=true;try{while(q.length){const v=q.shift();try{await apply(v)}catch(e){console.error(e)}}}finally{busy=false}}
 async function apply(v){
- const g=v.game;if(!g){hideTip();V=v;lastEv=-1;seenOver=false;pos=[];if($('dlg').open)close_();show('lobby');return lobby()}
- skew=Date.now()/1000-g.now;const first=lastEv<0||!pos.length;V=v;show('game');
+ const g=v.game;if(!g){hideTip();if(V&&V.game&&$('dlg').open)close_();V=v;lastEv=-1;seenOver=false;pos=[];show('lobby');return lobby()}
+ skew=Date.now()/1000-g.now;const first=lastEv<0||!pos.length;V=v;show('game');if(dlgKind==='local')close_();
  const fk='fp:'+v.code+':'+g.start;if(g.phase!=='over'&&!store.get(fk))store.set(fk,g.commit);
  if(first){if(g.map!==MAP||!$('mid')){MAP=g.map;BOARD=MAPS[MAP].board;L=BOARD.length;S=L/4;build()}lastCity=[];pos=g.ps.map(p=>p.pos);lastEv=g.evn;tokens()}
  else{const evs=g.ev.filter(e=>e.i>lastEv);lastEv=g.evn;if(q.length<6&&evs.length<=24&&!document.hidden)for(const e of evs)await play(e,g);pos=g.ps.map(p=>p.pos)}
@@ -91,40 +93,47 @@ function tokens(){const g=V.game,by={};let h=$('toks');g.ps.forEach((p,i)=>{let 
 function float(p,t,c,s){const[x,y]=xy(pos[p]||0),e=put('fl',Math.min(84,Math.max(2,x-3+Math.random()*3)),Math.max(9,y-4));e.textContent=t;e.style.color=c;if(s)e.style.fontSize=s+'px';gone(e,1500)}
 let shown={};
 function count(g){g.ps.forEach((p,i)=>{const e=$('c'+i),k=V.code+g.start+i,a=shown[k]??p.cash,b=p.cash;shown[k]=b;if(a===b||CALM||document.hidden)return;const t0=performance.now(),pl=e.closest('.pl');pl.classList.add(b>a?'up':'dn');const f=t=>{if(!e.isConnected)return;const k=Math.min(1,(t-t0)/500);e.textContent='¥'+Math.round(a+(b-a)*k);k<1?requestAnimationFrame(f):pl.classList.remove('up','dn')};f(t0)})}
-const mi=()=>V.game.ps.findIndex(p=>p.id===ME.id);
-function lobby(){const host=V.host===ME.id;$('lc').textContent=V.code;$('ms').innerHTML=V.members.map(m=>`<div class="mem"><span>${av(m.id,m.face)}</span><b>${esc(m.name)}</b><span class="mut sp">${m.id===V.host?'房主':m.bot?'电脑':m.on?'':'离线'}</span>${m.id===ME.id?'<button class="s" data-pic="1">换头像</button>':''}${host&&m.id!==ME.id?`<button class="s" data-k="${m.id}">移除</button>`:''}</div>`).join('');
+// 本机的玩家可以有好几位：mine() 是他们的座位，mi() 是其中现在该操作的那位
+const own=id=>id===ME.id||V.members.some(m=>m.id===id&&m.own===ME.id),mine=()=>V.game.ps.map((p,i)=>i).filter(i=>own(V.game.ps[i].id));
+const need=g=>g.phase==='over'?[]:g.trade?[g.trade.to]:g.auc?g.ps.map((p,i)=>i).filter(i=>!g.ps[i].out&&!g.auc.passed.includes(i)&&i!==g.auc.lead):[g.turn];      // 大家正在等谁
+function mi(){const g=V.game,a=mine();if(a.length<2)return a[0]??-1;const n=need(g);return a.find(i=>n.includes(i)&&!g.ps[i].auto)??(a.includes(g.turn)&&!g.ps[g.turn].out?g.turn:a.find(i=>!g.ps[i].out&&!g.ps[i].auto)??a.find(i=>!g.ps[i].out)??a[0])}
+function lobby(){const host=V.host===ME.id;$('lc').textContent=V.code;$('ms').innerHTML=V.members.map(m=>`<div class="mem"><span>${av(m.id,m.face)}</span><b>${esc(m.name)}</b><span class="mut sp">${m.id===V.host?'房主':m.bot?'电脑':m.own===ME.id?'本机':!m.on?'离线':m.own?'与 '+esc((V.members.find(x=>x.id===m.own)||{}).name||'')+' 同设备':''}</span>${own(m.id)?`<button class="s" data-pic="${m.id}">换头像</button>`:''}${m.id!==ME.id&&(host||own(m.id))?`<button class="s" data-k="${m.id}">移除</button>`:''}</div>`).join('');
  if(!V.members.some(m=>m.id===ME.id)){toast('你已被移出房间');return leave()}
- $('ab').hidden=!host||V.members.length>=6;$('om').value=V.opts.minutes;$('oa').value=V.opts.aid;$('op').value=V.opts.map;$('om').disabled=$('oa').disabled=$('op').disabled=!host;$('mn').textContent=`${V.members.length}/6 人 · 将使用${MAPS[V.opts.map]?MAPS[V.opts.map].n:MAPS[V.members.length>=4?'big':'std'].n}`;$('go').disabled=!host||V.members.length<2;$('go').textContent=host?'开始游戏':'等房主开始';
+ $('ab').hidden=!host||V.members.length>=6;$('al').hidden=V.members.length>=6;$('om').value=V.opts.minutes;$('oa').value=V.opts.aid;$('op').value=V.opts.map;$('om').disabled=$('oa').disabled=$('op').disabled=!host;$('mn').textContent=`${V.members.length}/6 人 · 将使用${MAPS[V.opts.map]?MAPS[V.opts.map].n:MAPS[V.members.length>=4?'big':'std'].n}`;$('go').disabled=!host||V.members.length<2;$('go').textContent=host?'开始游戏':'等房主开始';
  $('oh').textContent=['骰子完全随机，无任何补助。','骰子始终公平。只照顾明显落后的最后一名（5 人以上为最后两名）：过起点多领 500，租金减 10%，可领走全部公益金。','骰子始终公平。落后的最后一名（5 人以上为最后两名）：过起点多领 1000，租金减 25%，可领走全部公益金。两人局力度会偏大。'][V.opts.aid]}
 // 用 localhost 打开时，发给朋友的链接要换成局域网地址
 const isLocal=/^(localhost|127\.|\[::1\])/.test(location.hostname),base=()=>isLocal&&lanUrl?lanUrl:location.origin;
 function showLan(a){$('lan').hidden=false;$('lan').textContent=a.length?'同一 Wi-Fi 的朋友可打开 '+a.join(' 或 '):'⚠️ 当前地址只能在这台电脑上打开。没有找到局域网地址，请确认电脑已连上 Wi-Fi。'}
 async function info(){try{const j=await(await fetch('/info')).json();$('ver').textContent='测试版 '+j.v;if(isLocal){lanUrl=j.lan[0]||lanUrl;showLan(j.lan.length?j.lan:lanUrl?[lanUrl]:[])}else if(j.lan.length)showLan([location.origin])}catch(e){}}
 info().then(()=>{if(isLocal&&lanUrl&&!ME&&location.hash.length<2)location.replace(lanUrl+'/')});
-$('ms').onclick=e=>{if(e.target.dataset.pic)$('upf').click();const k=e.target.dataset.k;if(k)act('kick',{id:k})};$('ab').onclick=()=>act('addbot');$('go').onclick=()=>act('start');
+$('ms').onclick=e=>{if(e.target.dataset.pic){picFor=e.target.dataset.pic;$('upf').click()}const k=e.target.dataset.k;if(k)act('kick',{id:k})};$('ab').onclick=()=>act('addbot');
+$('al').onclick=()=>{const used=V.members.map(m=>m.face);let f=FACES.find(x=>!used.includes(x));open_('local',`<h3>本机再加一人</h3><p class="mut" style="margin:0 0 10px">几个人共用这台设备，轮到谁就自动切换到谁。</p><input id="ln" maxlength="8" placeholder="TA 的昵称" aria-label="昵称"><div class="faces" id="lf">${FACES.map(x=>`<button data-f="${x}" class="${x===f?'on':''}" ${used.includes(x)?'disabled':''}>${x}</button>`).join('')}</div><button class="p" id="la" style="width:100%">加入房间</button>${X}`);
+ $('lf').onclick=e=>{const x=e.target.dataset.f;if(x){f=x;[...$('lf').children].forEach(b=>b.classList.toggle('on',b.dataset.f===f))}};
+ $('la').onclick=async()=>{const n=$('ln').value.trim();if(!n)return toast('先起个昵称吧');$('la').disabled=true;if(await act('addlocal',{name:n,face:f})){if(dlgKind==='local')close_()}else if($('la'))$('la').disabled=false}};$('go').onclick=()=>act('start');
 $('om').onchange=$('oa').onchange=$('op').onchange=()=>act('opts',{minutes:+$('om').value,aid:+$('oa').value,map:$('op').value});
 async function copy(t){try{await navigator.clipboard.writeText(t);return true}catch(e){}const x=document.createElement('textarea');x.value=t;x.style.cssText='position:fixed;opacity:0';document.body.append(x);x.select();let ok=false;try{ok=document.execCommand('copy')}catch(e){}x.remove();return ok}
 // 本地地址绝不复制给别人：先现查局域网地址，查不到就请房主填写
 $('cp').onclick=async()=>{await info();if(isLocal&&!lanUrl){const v=(prompt('没有自动找到局域网地址。请输入这台电脑的 IP（Windows 在命令行运行 ipconfig，看“IPv4 地址”）','192.168.')||'').trim();if(!/^\d{1,3}(\.\d{1,3}){3}$/.test(v)||v.startsWith('127.'))return toast('没有复制：需要局域网 IP，127.0.0.1 别人打不开');lanUrl='http://'+v+':'+location.port;showLan([lanUrl])}
  const u=base()+'/#'+ME.room;if(await copy(u))toast('已复制 '+u);else prompt('复制这个链接',u)};
 function leave(){if(ES)ES.close();ES=null;if(ME&&!(V&&V.game&&V.game.phase!=='over'))store.del('me:'+ME.room);ME=V=null;history.replaceState(0,'',location.pathname);home()}
-$('lv').onclick=async()=>{await act('leave');leave()};$('qt').onclick=async()=>{if(V.game.phase==='over'||confirm('电脑会替你继续玩。用原链接重新打开可以接回来。')){await act('leave');leave()}};
+$('lv').onclick=async()=>{await act('leave');leave()};$('qt').onclick=async()=>{if(V.game.phase==='over'||confirm((mine().length>1?'电脑会替本机的所有玩家继续玩。':'电脑会替你继续玩。')+'用原链接重新打开可以接回来。')){await act('leave');leave()}};
 function render(){const g=V.game,me=mi();tokens();
  BOARD.forEach((b,i)=>{const r=g.pr[i],e=$('t'+i),nm=`<div>${b.n}${b.price?`<div class="pr">${b.price}</div>`:''}</div>`;
   const h=(b.k==='street'?`<div class="bar">${r.h===5?ART.svg('hotel','ht'):ART.svg('house').repeat(r.h)}</div>`:'')+ART.svg(b.n,'art')+nm+(r&&r.o>=0?`<div class="ow"></div><div class="who">${av(g.ps[r.o].id,g.ps[r.o].face)}</div>`:'');
   if(e._h!==h){e.innerHTML=h;e._h=h}e.classList.toggle('m',!!(r&&r.m));e.classList.toggle('has',!!r&&r.o>=0);e.style.setProperty('--o',r&&r.o>=0?PC[r.o]:'');const pn=$('pin'+i);if(pn){pn.firstChild.setAttribute('fill',r.o>=0?PC[r.o]:'#fff');pn.classList.toggle('own',r.o>=0)}e.classList.toggle('hi',i===g.buy||!!(g.auc&&g.auc.t===i))});
  if(g.auc)stage(g.auc.t,`🔨 当前 ¥${g.auc.bid}`);else if(g.buy!==null)stage(g.buy,`地价 ¥${BOARD[g.buy].price}`);else stage(null);
  if(g.dice)dice(g.dice);const cur=g.ps[g.turn];say(g.phase==='over'?'游戏结束':`${cur.name} 的回合`);
- $('pls').innerHTML=g.ps.map((p,i)=>`<button class="pl ${i===g.turn?'cur':''} ${p.out?'out':''}" data-p="${i}" style="border-color:${PC[i]}"><b><span class="dot" style="--o:${PC[i]}">${av(p.id,p.face)}</span> ${esc(p.name)}</b>${i===me?' <span class="mut">我</span>':''} ${g.weak.includes(i)?'🌱':''}${p.jail?'🚔':''}${p.cards?'🔑':''}${p.auto&&!p.out?'💤':''}${p.re&&!p.out?'🛟':''}<div><span class="c" id="c${i}">¥${p.cash}</span> <span class="mut">总 ${p.net}</span></div><div class="own">${p.out?'已破产':BOARD.map((b,t)=>g.pr[t]&&g.pr[t].o===i?`<i style="background:${GC[b.g]};${g.pr[t].m?'opacity:.3':''}"></i>`:'').join('')}</div></button>`).join('');count(g);
+ $('pls').innerHTML=g.ps.map((p,i)=>`<button class="pl ${i===g.turn?'cur':''} ${p.out?'out':''}" data-p="${i}" style="border-color:${PC[i]}"><b><span class="dot" style="--o:${PC[i]}">${av(p.id,p.face)}</span> ${esc(p.name)}</b>${own(p.id)?` <span class="mut">${mine().length>1?'本机':'我'}</span>`:off(p)?' <span class="mut">离线</span>':''} ${g.weak.includes(i)?'🌱':''}${p.jail?'🚔':''}${p.cards?'🔑':''}${p.auto&&!p.out?'💤':''}${p.re&&!p.out?'🛟':''}<div><span class="c" id="c${i}">¥${p.cash}</span> <span class="mut">总 ${p.net}</span></div><div class="own">${p.out?'已破产':BOARD.map((b,t)=>g.pr[t]&&g.pr[t].o===i?`<i style="background:${GC[b.g]};${g.pr[t].m?'opacity:.3':''}"></i>`:'').join('')}</div></button>`).join('');count(g);
  const l=[...g.log.slice(-60).map(t=>`<div>${esc(t)}</div>`)].reverse().join(''),ch=V.chat.slice(-6).map(c=>`<div>💬 <b>${av(c.id,c.f)} ${esc(c.n)}</b>：${esc(c.t)}</div>`).reverse().join('');$('log').innerHTML=ch+l;
  if(!$('em').children.length)$('em').innerHTML=V.emotes.map(e=>`<button class="s" data-e="${e}">${e}</button>`).join('');
- const key=g.turn+'-'+g.round;if(g.turn===me&&key!==lastTurnKey&&g.phase==='roll'){beep(784,.12);beep(988,.18,'triangle',.12);{const b=put('',0,0);b.id='turn';b.style.cssText='--o:'+PC[me];b.textContent='轮到你了';gone(b,1400)}if(navigator.vibrate)try{navigator.vibrate(80)}catch(e){}}lastTurnKey=key;
+ const key=g.turn+'-'+g.round;if(g.turn===me&&key!==lastTurnKey&&g.phase==='roll'){beep(784,.12);beep(988,.18,'triangle',.12);{const b=put('',0,0);b.id='turn';b.style.cssText='--o:'+PC[me];b.textContent=mine().length>1?'轮到 '+g.ps[me].name:'轮到你了';gone(b,1400)}if(navigator.vibrate)try{navigator.vibrate(80)}catch(e){}}lastTurnKey=key;
  panel();if(dlgKind==='tile')tile(dlgKind_t);if(!$('tip').hidden)drawTip();if(dlgKind==='guide')guide();
  if(g.phase==='over'&&!seenOver){seenOver=true;over()}}
 let dlgKind_t=0;
 $('em').onclick=e=>{const x=e.target.dataset.e;if(x)act('emote',{e:x})};$('cf').onsubmit=e=>{e.preventDefault();const t=$('ci').value.trim();if(t){act('chat',{t});$('ci').value=''}};
 $('pls').onclick=e=>{const b=e.target.closest('[data-p]');if(b)person(+b.dataset.p)};
-function panel(){const g=V.game,me=mi(),p=g.ps[me],A=$('act'),mine=g.turn===me;let h='',on=false;const B=(a,t,c='',x='')=>`<button class="${c}" data-a="${a}" ${x}>${t}</button>`;
+const off=p=>{const m=V.members.find(m=>m.id===p.id);return m&&!m.bot&&!m.on};
+function panel(){const g=V.game,me=mi(),p=g.ps[me],A=$('act'),multi=mine().length>1,mine_=g.turn===me;let h='',on=false;const B=(a,t,c='',x='')=>`<button class="${c}" data-a="${a}" ${x}>${t}</button>`;
  if(g.phase==='over')h=`<div class="row"><b class="sp">🏆 ${esc(g.ps[g.over.win].name)} 获胜</b>${B('result','看结算','g')}${V.host===ME.id?B('again','再来一局','p'):''}</div>`;
  else if(!p||p.out)h='<b>你已破产出局，正在观战。</b> <span class="mut">可以继续发表情和聊天。</span>';
  else if(p.auto)h=`<div class="row"><b class="sp">💤 电脑托管中</b>${B('back','我回来了','p')}</div>`;
@@ -133,17 +142,20 @@ function panel(){const g=V.game,me=mi(),p=g.ps[me],A=$('act'),mine=g.turn===me;l
   if(t.to===me){on=true;h+=`<div class="row" style="margin-top:8px">${B('accept','接受','g',`data-id="${t.id}"`)}${B('reject','拒绝','',`data-id="${t.id}"`)}</div>`}else if(t.f===me)h+=B('cancel','撤回','s')}
  else if(g.phase==='auction'){const x=g.auc,b=BOARD[x.t],no=x.passed.includes(me);h=`<b>🔨 拍卖 ${b.n}</b> <span class="mut">原价 ${b.price}</span><div>当前 <b style="font-size:20px">¥${x.bid}</b> ${x.lead>=0?esc(g.ps[x.lead].name):'无人出价'}</div>`;
   if(!no){on=true;h+=`<div class="row" style="margin-top:6px">${[100,500,1000].map(d=>B('bid','+'+d,'g',`data-v="${x.bid+d}" ${x.lead===me||x.bid+d>p.cash?'disabled':''}`)).join('')}${B('pass','放弃','',x.lead===me?'disabled':'')}</div>`}else h+='<div class="mut">你已放弃</div>'}
- else if(!mine)h=`<b>等 ${esc(g.ps[g.turn].name)} 操作…</b><div class="mut">点格子看详情（电脑上把鼠标移上去即可），点玩家看资产。</div>`;
+ else if(!mine_)h=`<b>等 ${esc(g.ps[g.turn].name)} 操作…</b><div class="mut">点格子看详情（电脑上把鼠标移上去即可），点玩家看资产。</div>`;
  else{on=true;
   if(g.phase==='roll')h=`<div class="row">${B('roll',p.jail?`掷对子出狱（第 ${p.jail} 次）`:g.again?'🎲 对子，再掷一次':'🎲 掷骰子','p','style="flex:1;font-size:18px"')}${p.jail?B('bail','付 500 出狱','',p.cash<500?'disabled':'')+(p.cards?B('usecard','用出狱卡','g'):''):''}${B('trade','交易')}</div>`;
   if(g.phase==='buy'){const b=BOARD[g.buy];h=`<b>买下 ${b.n}？</b> <span class="mut">现金 ${p.cash}</span><div class="row" style="margin-top:6px">${B('buy','¥'+b.price+' 买下','g',p.cash<b.price?'disabled':'')}${B('skip','不买，拍卖')}${B('info','看租金','',`data-t="${g.buy}"`)}</div>`}
   if(g.phase==='debt'){const d=g.debts[0];h=`<b style="color:var(--red)">你欠 ${d.amt}（${esc(d.why)}），现金 ${p.cash}</b><div class="mut">点自己的地：卖房或抵押，凑够自动付款。</div><div class="row" style="margin-top:6px">${B('mine','筹钱','p')}${B('bust',p.re?'破产重启':'宣告破产')}</div>`}
   if(g.phase==='end')h=`<div class="row">${B('end','结束回合','p','style="flex:1;font-size:18px"')}${B('mine','我的地产')}${B('trade','交易')}</div>`}
- A.classList.toggle('me',on);const nh=h+'<div class="bar2"><i id="tb"></i></div>';if(A._h!==nh)A.innerHTML=A._h=nh}
-$('act').onclick=async e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;const a=b.dataset.a,d={};if(a==='result')return over();if(a==='info')return tile(+b.dataset.t);if(a==='mine')return person(mi());if(a==='trade')return trade();
- if(a==='bust'&&!confirm(V.game.ps[mi()].re?'清算全部资产，带 7500 现金东山再起（仅此一次）？':'确定破产出局吗？'))return;if(b.dataset.v)d.v=+b.dataset.v;if(b.dataset.id)d.id=+b.dataset.id;b.disabled=true;if(!await act(a,d))b.disabled=false};
-setInterval(()=>{if(!V||!V.game||$('game').hidden)return;const g=V.game,n=Date.now()/1000-skew,dl=g.trade?g.trade.dl:g.deadline,t=$('tb');if(t)t.style.width=g.phase==='over'?0:Math.max(0,Math.min(100,(dl-n)/45*100))+'%';
- const Q=g.end_at-n,m=Math.max(0,Math.floor(Q/60)),s=Math.max(0,Math.floor(Q%60));$('clk').innerHTML=`第 ${g.round} 轮 · ${!g.end_at?'不限时':Q>0?`剩 ${m}:${String(s).padStart(2,'0')}`:'最后一轮'} · <span id="pool">公益金 ${g.pool}</span>`},300);
+ // 共用设备：标明现在该谁操作；换人后半秒内不接受点击，防止连点误替下一位操作
+ if(multi&&on)h=`<div class="seat" style="--o:${PC[me]}">${av(p.id,p.face)} 现在由 <b>${esc(p.name)}</b> 操作</div>`+h;
+ for(const i of need(g)){const x=g.ps[i];if(!x.auto&&off(x)&&!own(x.id))h+=`<div class="row" style="margin-top:8px"><span class="sp">📴 ${esc(x.name)} 离线了</span><button class="s" data-a="sub" data-m="${x.id}">让电脑代打</button></div>`}
+ if(A._s!==me){A._s=me;A._t=multi?performance.now():-1e4}A._id=p&&p.id;
+ A.classList.toggle('me',on);if(A._h!==h)A.innerHTML=A._h=h}
+$('act').onclick=async e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled||performance.now()-$('act')._t<500)return;const a=b.dataset.a,d={},as=$('act')._id;if(a==='result')return over();if(a==='info')return tile(+b.dataset.t);if(a==='mine')return person(mi());if(a==='trade')return trade();
+ if(a==='bust'&&!confirm(V.game.ps[mi()].re?'清算全部资产，带 7500 现金东山再起（仅此一次）？':'确定破产出局吗？'))return;if(b.dataset.v)d.v=+b.dataset.v;if(b.dataset.id)d.id=+b.dataset.id;if(b.dataset.m)d.id=b.dataset.m;b.disabled=true;if(!await act(a,d,as))b.disabled=false};
+setInterval(()=>{if(!V||!V.game||$('game').hidden)return;const g=V.game,n=Date.now()/1000-skew,Q=g.end_at-n,m=Math.max(0,Math.floor(Q/60)),s=Math.max(0,Math.floor(Q%60));$('clk').innerHTML=`第 ${g.round} 轮 · ${!g.end_at?'不限时':Q>0?`剩 ${m}:${String(s).padStart(2,'0')}`:'最后一轮'} · <span id="pool">公益金 ${g.pool}</span>`},300);
 function open_(k,h){dlgKind=k;const d=$('dlg');d.classList.toggle('wide',k==='guide');d.innerHTML=h;if(!d.open)d.showModal()}function close_(){dlgKind='';$('dlg').close()}
 $('dlg').onclose=()=>dlgKind='';$('dlg').onclick=e=>{if(e.target===$('dlg')||e.target.dataset.x)close_()};
 const X='<button data-x="1" style="width:100%;margin-top:12px">关闭</button>';
@@ -195,8 +207,8 @@ function drawTip(){const t=$('tip');if(tipT<0||!V||!V.game||!tipE.isConnected)re
 function showTip(e,ms){if(!V||!V.game||$('dlg').open)return;const b=e.target.closest('[data-t]');if(!b)return hideTip();if(+b.dataset.t===tipT&&b===tipE)return;clearTimeout(tipW);const first=$('tip').hidden;tipT=+b.dataset.t;tipE=b;tipW=setTimeout(drawTip,first?ms:30)}
 $('board').addEventListener('pointerover',e=>{if(e.pointerType==='mouse')showTip(e,180)});$('board').addEventListener('pointerleave',hideTip);
 $('board').addEventListener('focusin',e=>{if(e.target.matches(':focus-visible'))showTip(e,0)});$('board').addEventListener('focusout',hideTip);addEventListener('scroll',hideTip,{passive:true});
-$('dlg').addEventListener('click',e=>{const m=e.target.dataset.m,t=e.target.dataset.o;if(m)act(m,{t:dlgKind_t});if(t)tile(+t);if(e.target.dataset.tp)trade(+e.target.dataset.tp)});
-function person(i){const g=V.game,p=g.ps[i],me=mi();open_('person',`<h3>${av(p.id,p.face)} ${esc(p.name)}</h3><div>现金 ¥${p.cash} · 总资产 ¥${p.net} · 出狱卡 ${p.cards} · ${p.re?'🛟 还有一次再起机会':'已无再起机会'}</div><div class="mut">累计收租 ${p.st.rin} · 付租 ${p.st.rout} · 获得扶弱 ${p.st.aid}</div><div class="chips" style="margin-top:10px">${BOARD.map((b,t)=>g.pr[t]&&g.pr[t].o===i?`<button data-o="${t}" style="border-color:${GC[b.g]}">${b.n}${g.pr[t].h===5?'🏨':'🏠'.repeat(g.pr[t].h)}${g.pr[t].m?'（抵押）':''}</button>`:'').join('')||'还没有地产'}</div>${i!==me&&me>=0&&g.turn===me&&['roll','end'].includes(g.phase)&&!p.out?`<button class="g" data-tp="${i}">和TA交易</button>`:''}${X}`)}
+$('dlg').addEventListener('click',e=>{const m=e.target.dataset.m,t=e.target.dataset.o;if(m)act(m,{t:dlgKind_t});if(t)tile(+t);if(e.target.dataset.tp)trade(+e.target.dataset.tp);const s=e.target.dataset.sub,b=e.target.dataset.back;if(s||b){close_();s?act('sub',{id:s}):act('back',{},b)}});
+function person(i){const g=V.game,p=g.ps[i],me=mi();open_('person',`<h3>${av(p.id,p.face)} ${esc(p.name)}</h3><div>现金 ¥${p.cash} · 总资产 ¥${p.net} · 出狱卡 ${p.cards} · ${p.re?'🛟 还有一次再起机会':'已无再起机会'}</div><div class="mut">累计收租 ${p.st.rin} · 付租 ${p.st.rout} · 获得扶弱 ${p.st.aid}</div><div class="chips" style="margin-top:10px">${BOARD.map((b,t)=>g.pr[t]&&g.pr[t].o===i?`<button data-o="${t}" style="border-color:${GC[b.g]}">${b.n}${g.pr[t].h===5?'🏨':'🏠'.repeat(g.pr[t].h)}${g.pr[t].m?'（抵押）':''}</button>`:'').join('')||'还没有地产'}</div>${i!==me&&me>=0&&g.turn===me&&['roll','end'].includes(g.phase)&&!p.out?`<button class="g" data-tp="${i}">和TA交易</button>`:''}${g.phase==='over'||p.out||p.bot?'':own(p.id)?p.auto?`<button data-back="${p.id}">接回来自己玩</button>`:`<button data-sub="${p.id}">交给电脑代打</button>`:off(p)&&!p.auto?`<button data-sub="${p.id}">TA 离线了，让电脑代打</button>`:''}${X}`)}
 function trade(to){const g=V.game,me=mi(),o=g.ps.map((p,i)=>i).filter(i=>i!==me&&!g.ps[i].out);if(!tr||to!==undefined||!o.includes(tr.to))tr={to:to??o[0],give:[],get:[],cash:0};drawTrade()}
 function drawTrade(){const g=V.game,me=mi(),free=t=>BOARD[t].k!=='street'||!BOARD.some((b,x)=>b.g===BOARD[t].g&&g.pr[x].h);tr.give=tr.give.filter(t=>g.pr[t].o===me);tr.get=tr.get.filter(t=>g.pr[t].o===tr.to);
  const ch=(o,k)=>BOARD.map((b,t)=>g.pr[t]&&g.pr[t].o===o&&free(t)?`<button data-c="${k}" data-i="${t}" class="${tr[k].includes(t)?'on':''}" style="border-color:${GC[b.g]}">${b.n}${g.pr[t].m?'(押)':''}</button>`:'').join('')||'<span class="mut">没有可交易的地</span>';
@@ -217,7 +229,7 @@ function hmac(k,m){const p=x=>{const a=new Uint8Array(64).fill(x);k.forEach((b,i
 function verify(){const g=V.game,E=new TextEncoder(),out=$('vr'),seed=E.encode(g.seed),key=seed.length>64?sha256(seed):seed,hx=[...sha256(seed)].map(x=>x.toString(16).padStart(2,'0')).join('');let bad=0;
  const d=c=>Number(new DataView(hmac(key,E.encode(String(c))).buffer).getBigUint64(0)%6n)+1;for(const[c,,a,b]of g.dice_log)if(d(c)!==a||d(c+1)!==b)bad++;
  const pin=store.get('fp:'+V.code+':'+g.start);out.textContent=hx===g.commit&&!bad&&(!pin||pin===g.commit)?`✅ 指纹一致，${g.dice_log.length} 次掷骰全部吻合`:'❌ 核对不通过'}
-function rules(){const g=V&&V.game;open_('rules',`<h3>规则</h3><ul style="padding-left:20px;margin:0"><li>初始 15000，经过起点领 2500（52 格地图领 3000）。先手有优势，所以每晚一位出手多 500，经大量模拟校准。</li><li>停在无主地可买；不买就拍卖，人人可竞价。</li><li>买下的地块会显示主人的颜色、头像和同色价格标签，颜色与玩家列表里的头像圈一致。</li><li>集齐同色租金翻倍，可以均匀盖房，5 级为酒店。</li><li>掷出对子再走一次，连续三次入狱。</li><li>欠款时可卖房、抵押；仍还不起就破产清算：债主只拿到变现所得，地产重新开放给所有人。</li><li>🛟 每人有一次“东山再起”：首次破产后带 7500 现金继续玩，第二次才出局。</li><li>请客、生日类卡牌总额固定，不因人多而变重。</li><li>税费和罚款进公益金，停在公益站领一半。</li><li>🧧 红包雨（52 格地图）：踩中者得 1000，其他人各得 200。</li><li>时间到后打完当前整轮，按总资产排名。</li><li>总资产 = 现金 + 地价（抵押算半价）+ 房屋成本。</li></ul><h3 style="margin-top:12px">扶弱 🌱</h3><p style="margin:0">第 4 轮起，仅帮助总资产最低且明显低于平均的那一位（在场 5 人以上时为两位）；一旦追上就停止。骰子和抽牌从不偏向任何人。</p>${g?`<p class="mut" style="word-break:break-all">本局种子指纹：${g.commit}</p>`:''}${X}`)}
+function rules(){const g=V&&V.game;open_('rules',`<h3>规则</h3><ul style="padding-left:20px;margin:0"><li>初始 15000，经过起点领 2500（52 格地图领 3000）。先手有优势，所以每晚一位出手多 500，经大量模拟校准。</li><li>停在无主地可买；不买就拍卖，人人可竞价，其他人都放弃才落槌。</li><li>每一步都不限时。有人断线时，其他人可以点“让电脑代打”，TA 回来后随时能接手。</li><li>几个人可以共用一台设备：等待开局时点“本机再加一人”，轮到谁就自动切换到谁。</li><li>买下的地块会显示主人的颜色、头像和同色价格标签，颜色与玩家列表里的头像圈一致。</li><li>集齐同色租金翻倍，可以均匀盖房，5 级为酒店。</li><li>掷出对子再走一次，连续三次入狱。</li><li>欠款时可卖房、抵押；仍还不起就破产清算：债主只拿到变现所得，地产重新开放给所有人。</li><li>🛟 每人有一次“东山再起”：首次破产后带 7500 现金继续玩，第二次才出局。</li><li>请客、生日类卡牌总额固定，不因人多而变重。</li><li>税费和罚款进公益金，停在公益站领一半。</li><li>🧧 红包雨（52 格地图）：踩中者得 1000，其他人各得 200。</li><li>时间到后打完当前整轮，按总资产排名。</li><li>总资产 = 现金 + 地价（抵押算半价）+ 房屋成本。</li></ul><h3 style="margin-top:12px">扶弱 🌱</h3><p style="margin:0">第 4 轮起，仅帮助总资产最低且明显低于平均的那一位（在场 5 人以上时为两位）；一旦追上就停止。骰子和抽牌从不偏向任何人。</p>${g?`<p class="mut" style="word-break:break-all">本局种子指纹：${g.commit}</p>`:''}${X}`)}
 $('rl').onclick=rules;const sl=()=>$('snd').textContent=mute?'🔇 声音关':'🔊 声音开';$('snd').onclick=()=>{mute=!mute;store.set('mute',mute?'1':'0');sl()};sl();
 $('hero').insertAdjacentHTML('beforeend',ART.world());$('nm').value=store.get('nm')||'';face=FACES[Math.floor(Math.random()*12)];
 {const c=location.hash.slice(1).toUpperCase();let m=null;try{m=JSON.parse(store.get('me:'+c))}catch(e){}if(c&&m){ME=m;connect()}else{home();if(c)$('cd').value=c}}

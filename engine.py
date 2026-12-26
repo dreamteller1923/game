@@ -68,7 +68,6 @@ CHEST = [
 # 扶弱：只作用于总资产最低、且低于平均值 thr 的那一位（第 4 轮起；5 人以上时为最低的两位）
 AID = {0: dict(go=0, off=0.0, park=0.5, thr=0), 1: dict(go=500, off=0.10, park=1.0, thr=0.8),
        2: dict(go=1000, off=0.25, park=1.0, thr=0.9)}
-T = dict(roll=45, buy=40, end=45, debt=90, trade=45, auc0=14, auc=8)
 START = 15000         # 初始现金
 RAIL = 300            # 拥有 1 个交通枢纽时的过路费，每多一个翻倍
 BAIL = 500            # 保释金
@@ -104,11 +103,11 @@ class Game:
         g = cls(dict(x10=True, seed=seed, commit=hashlib.sha256(seed.encode()).hexdigest(), ctr=0, dice_log=[],
             minutes=minutes, aid=aid, start=now, end_at=now + minutes*60 if minutes else 0, round=1, turn=0, phase='roll',
             dice=None, dbl=0, again=False, debts=[], pend=0, auc=None, trade=None, tn=0, nag={}, pool=0, buy=None,
-            deadline=0, busy=now, ev=[], evn=0, log=[], over=None, chance=[], chest=[], ps=[],
+            busy=now, ev=[], evn=0, log=[], over=None, chance=[], chest=[], ps=[],
             map=map, pr=[None if 'g' not in t else dict(o=-1, h=0, m=False) for t in MAPS[map]['board']]))
         ps = list(players); g._shuffle(ps)
         for i, p in enumerate(ps):
-            g.s['ps'].append(dict(id=p['id'], name=p['name'], bot=p.get('bot', False), auto=False, miss=0,
+            g.s['ps'].append(dict(id=p['id'], name=p['name'], bot=p.get('bot', False), auto=False,
                 face=p.get('face', '🙂'), cash=START + seat_bonus*i, pos=0, jail=0, cards=0, out=False, rank=0, re=restart,
                 st=dict(rin=0, rout=0, jail=0, dbl=0, build=0, trade=0, aid=0, card=0)))
         g.log('游戏开始，顺序：' + ' → '.join(p['name'] for p in g.s['ps']))
@@ -153,7 +152,7 @@ class Game:
         if n[k-1][0] == n[k][0]: k -= 1              # 并列时不偏袒其中一位
         return [i for x, i in n[:k] if x < line]
     def _phase(self, ph, now):
-        self.s['phase'] = ph; self.s['deadline'] = max(now, self.s['busy']) + T.get(ph, 45)
+        self.s['phase'] = ph
     def _cash(self, i, d):
         self.P(i)['cash'] += d
         if d: self.ev('cash', p=i, d=d)
@@ -303,7 +302,6 @@ class Game:
             need(ph != 'debt' or a in ('sell', 'mort'), '先还清欠款')
             self._manage(i, a, t)
             if ph == 'debt': self._settle(now)
-            else: s['deadline'] = max(s['deadline'], now + 15)
             return
         if a == 'roll':
             need(ph == 'roll', '现在不能掷骰'); return self._roll(i, now)
@@ -320,7 +318,7 @@ class Game:
                 need(p['cash'] >= b['price'], '现金不足'); self._cash(i, -b['price']); s['pr'][t]['o'] = i; s['buy'] = None
                 self.log(f"{p['name']} 花 {b['price']} 买下 {b['n']}"); self.ev('buy', p=i, t=t); return self._settle(now)
             s['buy'] = None; s['auc'] = dict(t=t, bid=0, lead=-1, passed=[]); s['phase'] = 'auction'
-            s['deadline'] = now + T['auc0']; self.log(f"🔨 {b['n']} 开始拍卖"); return
+            self.log(f"🔨 {b['n']} 开始拍卖"); return self._auc_check(now)
         if a == 'trade': return self._propose(i, d, now)
         if a == 'end':
             need(ph == 'end', '现在不能结束回合'); return self._next(now)
@@ -381,8 +379,13 @@ class Game:
             need(i != x['lead'], '你是当前最高价'); x['passed'].append(i)
         else:
             v = d.get('v'); need(type(v) is int and v > x['bid'], '出价要高于当前价'); need(v <= self.P(i)['cash'], '现金不足')
-            x['bid'] = v; x['lead'] = i; s['deadline'] = max(s['deadline'], now + T['auc']); self.ev('bid', p=i, v=v)
-        if not [j for j in self.alive() if j not in x['passed'] and j != x['lead']]: self._hammer(now)
+            x['bid'] = v; x['lead'] = i; self.ev('bid', p=i, v=v)
+        self._auc_check(now)
+    def _auc_check(self, now):
+        """拍卖不限时：其他人都放弃才落槌。钱不够加价的人自动放弃，免得大家白等。"""
+        x = self.s['auc']; left = [j for j in self.alive() if j not in x['passed'] and j != x['lead']]
+        x['passed'] += [j for j in left if self.P(j)['cash'] <= x['bid']]
+        if all(j in x['passed'] for j in left): self._hammer(now)
     def _hammer(self, now):
         s = self.s; x = s['auc']; s['auc'] = None; n = self.B[x['t']]['n']
         if x['lead'] >= 0:
@@ -404,12 +407,12 @@ class Game:
         need(type(cash) is int, '金额无效'); need(give or get, '至少包含一块地')
         self._tradable(i, give); self._tradable(to, get)
         need(cash <= self.P(i)['cash'], '你的现金不足'); need(-cash <= self.P(to)['cash'], '对方现金不足')
-        s['tn'] += 1; s['trade'] = dict(id=s['evn'], f=i, to=to, give=give, get=get, cash=cash, left=max(10, s['deadline']-now), dl=now+T['trade'])
+        s['tn'] += 1; s['trade'] = dict(id=s['evn'], f=i, to=to, give=give, get=get, cash=cash)
         self.ev('trade', p=i, to=to); self.log(f"🤝 {self.P(i)['name']} 向 {self.P(to)['name']} 提议交易")
     def _trade_reply(self, i, a, d, now):
         s = self.s; x = s['trade']; need(x, '交易已失效'); need('id' not in d or d['id'] == x['id'], '交易已变化')
         need(i == (x['f'] if a == 'cancel' else x['to']), '不是你的交易')
-        s['trade'] = None; s['deadline'] = now + x['left']
+        s['trade'] = None
         if a != 'accept': return self.log('交易已' + ('撤回' if a == 'cancel' else '被拒绝'))
         for t in x['give']: s['pr'][t]['o'] = x['to']
         for t in x['get']: s['pr'][t]['o'] = x['f']

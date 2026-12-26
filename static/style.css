@@ -69,7 +69,7 @@ h1{color:#fff;text-align:center;margin:26px 0 4px;font-size:34px;letter-spacing:
 .pl.cur{box-shadow:0 0 0 3px var(--gold)}.pl.out{opacity:.45}.pl b{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}.pl .c{font-size:18px;font-weight:800}
 .own{display:flex;flex-wrap:wrap;gap:2px;margin-top:3px}.own i{width:9px;height:9px;border-radius:2px;border:1px solid #0003}
 #log{height:150px;overflow:auto;font-size:13px}#log div{padding:2px 0;border-bottom:1px dotted var(--line)}
-.bar2{height:5px;background:#e2dac6;border-radius:3px;margin-top:9px;overflow:hidden}.bar2 i{display:block;height:100%;background:var(--red)}
+.seat{margin:-3px 0 8px;padding:5px 10px;border-radius:9px;border-left:7px solid var(--o);background:color-mix(in srgb,var(--o) 18%,#fff)}
 dialog{border:0;border-radius:18px;padding:16px;background:var(--panel);color:var(--ink);width:min(94vw,460px);max-height:88vh;overflow:auto}dialog::backdrop{background:#000a}
 table{width:100%;border-collapse:collapse;font-size:14px}td{padding:4px 6px;border-bottom:1px solid var(--line)}td:last-child{text-align:right}tr.on{background:#fbe6a9;font-weight:700}
 .chips{display:flex;flex-wrap:wrap;gap:5px;margin:5px 0 10px}.chips button{border-left:7px solid;padding:5px 8px;font-size:13px}.chips .on{background:var(--gold)}
