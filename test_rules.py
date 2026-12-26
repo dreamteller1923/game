@@ -22,7 +22,7 @@ class Rules(unittest.TestCase):
     def test_restart_then_out(self):
         g = new(3); t = at(g, '开罗'); g.s['pr'][t]['o'] = 0; g.P(0)['cash'] = 1000; c = g.P(1)['cash']
         debt(g, 0, 1, 99999); self.assertEqual(g.s['phase'], 'debt'); g.act(0, 'bust')
-        self.assertEqual(g.P(1)['cash'], c + 1300)                # 只拿到现金 1000 + 抵押价 300
+        self.assertEqual(g.P(1)['cash'], c + 1400)                # 只拿到现金 1000 + 抵押价 400
         self.assertEqual(g.s['pr'][t]['o'], -1)                   # 地产重新开放，不归债主
         self.assertEqual((g.P(0)['cash'], g.P(0)['out'], g.P(0)['re']), (engine.RESTART, False, 0))
         debt(g, 0, 1, 99999); g.act(0, 'bust'); self.assertTrue(g.P(0)['out']); self.assertEqual(g.P(0)['rank'], 3)
@@ -43,7 +43,7 @@ class Rules(unittest.TestCase):
         g.P(1)['cash'] = 100; self.assertEqual(g.weak(), [])      # 并列不偏袒
     def test_util_and_gift(self):
         g = new(6); u = [at(g, x) for x in ('电网', '水务', '通信')]
-        for k, t in enumerate(u): g.s['pr'][t]['o'] = 0; self.assertEqual(g.rent(t, 7), 7 * [40, 100, 160][k])
+        for k, t in enumerate(u): g.s['pr'][t]['o'] = 0; self.assertEqual(g.rent(t, 7), 7 * [50, 125, 200][k])
         c = [p['cash'] for p in g.s['ps']]; g.P(2)['pos'] = at(g, '红包雨'); g._land(2, 0)
         self.assertEqual([p['cash'] - x for p, x in zip(g.s['ps'], c)], [200, 200, 1000, 200, 200, 200])
     def test_old_save(self):

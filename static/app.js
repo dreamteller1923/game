@@ -31,7 +31,7 @@ setInterval(()=>{if(ME&&V&&!document.hidden)post('/act',{room:ME.room,key:ME.key
 const wait=ms=>new Promise(r=>setTimeout(r,document.hidden?0:ms));
 async function pump(){if(busy)return;busy=true;try{while(q.length){const v=q.shift();try{await apply(v)}catch(e){console.error(e)}}}finally{busy=false}}
 async function apply(v){
- const g=v.game;if(!g){V=v;lastEv=-1;seenOver=false;pos=[];if($('dlg').open)close_();show('lobby');return lobby()}
+ const g=v.game;if(!g){hideTip();V=v;lastEv=-1;seenOver=false;pos=[];if($('dlg').open)close_();show('lobby');return lobby()}
  skew=Date.now()/1000-g.now;const first=lastEv<0||!pos.length;V=v;show('game');
  const fk='fp:'+v.code+':'+g.start;if(g.phase!=='over'&&!store.get(fk))store.set(fk,g.commit);
  if(first){if(g.map!==MAP||!$('mid')){MAP=g.map;BOARD=MAPS[MAP].board;L=BOARD.length;S=L/4;build()}lastCity=[];pos=g.ps.map(p=>p.pos);lastEv=g.evn;tokens()}
@@ -72,7 +72,7 @@ const side=i=>i<=S?'b':i<2*S?'l':i<=3*S?'u':'r';
 function xy(i){const e=S+1,W=S-1+3.7,f=k=>k===1?.925:k===e?W-.925:1.85+(k-1.5),[r,c]=rc(i);return[f(c)/W*100,f(r)/W*100]}
 function build(){$('bw').style.setProperty('--n',S-1);let h='';BOARD.forEach((b,i)=>{const[r,c]=rc(i),g=GC[b.g];h+=`<button class="t ${side(i)} ${i%S?'':'co'} ${b.k==='street'?'':'x'} ${b.n.length>2?'l3':''}" id="t${i}" data-t="${i}" aria-label="${b.n}" style="grid-area:${r}/${c}${b.k==='street'?`;--g:${g};--tint:color-mix(in srgb,${g} 22%,#fff)`:''}"></button>`});
  $('board').innerHTML=h+`<div id="mid"><div class="ti">环游大富翁</div><div id="wm">${ART.world()}<div id="stage"></div></div><div class="dice" id="dice">${'<div class="cube"></div>'.repeat(2)}</div><div class="talk"><div id="say"></div><div id="clk"></div></div><div id="cardpop"></div></div>`;
- const P=$('wm').querySelector('.pins');P.innerHTML=BOARD.map((b,i)=>CITY[b.n]?(([x,y])=>`<g class="pin" id="pin${i}" transform="translate(${x} ${y})"><path d="M0 0Q-9-10-9-17a9 9 0 0 1 18 0Q9-10 0 0z" fill="#fff" stroke="#33475b" stroke-width="1.5"/><circle cy="-17" r="4" fill="${GC[b.g]}"/></g>`)(ART.geo(...CITY[b.n])):'').join('');
+ const P=$('wm').querySelector('.pins');P.innerHTML=BOARD.map((b,i)=>CITY[b.n]?(([x,y])=>`<g class="pin" id="pin${i}" data-t="${i}" transform="translate(${x} ${y})"><path d="M0 0Q-9-10-9-17a9 9 0 0 1 18 0Q9-10 0 0z" fill="#fff" stroke="#33475b" stroke-width="1.5"/><circle cy="-17" r="4" fill="${GC[b.g]}"/></g>`)(ART.geo(...CITY[b.n])):'').join('');
  [...$('dice').children].forEach(e=>{e.innerHTML=[1,2,3,4,5,6].map(n=>`<div class="die ${n===1?'one':''}" style="transform:${FACE[n]} translateZ(5cqw)">${[...Array(9).keys()].map(i=>`<i class="${PIP[n].includes(i)?'d':''}"></i>`).join('')}</div>`).join('');e._r=0});dice([5,2]);
  $('board').onclick=e=>{const b=e.target.closest('[data-t]');if(b&&V&&V.game)tile(+b.dataset.t)}}
 const PIP=[[],[4],[0,8],[0,4,8],[0,2,6,8],[0,2,4,6,8],[0,2,3,5,6,8]];
@@ -119,7 +119,7 @@ function render(){const g=V.game,me=mi();tokens();
  const l=[...g.log.slice(-60).map(t=>`<div>${esc(t)}</div>`)].reverse().join(''),ch=V.chat.slice(-6).map(c=>`<div>💬 <b>${av(c.id,c.f)} ${esc(c.n)}</b>：${esc(c.t)}</div>`).reverse().join('');$('log').innerHTML=ch+l;
  if(!$('em').children.length)$('em').innerHTML=V.emotes.map(e=>`<button class="s" data-e="${e}">${e}</button>`).join('');
  const key=g.turn+'-'+g.round;if(g.turn===me&&key!==lastTurnKey&&g.phase==='roll'){beep(784,.12);beep(988,.18,'triangle',.12);{const b=put('',0,0);b.id='turn';b.style.cssText='--o:'+PC[me];b.textContent='轮到你了';gone(b,1400)}if(navigator.vibrate)try{navigator.vibrate(80)}catch(e){}}lastTurnKey=key;
- panel();if(dlgKind==='tile')tile(dlgKind_t);
+ panel();if(dlgKind==='tile')tile(dlgKind_t);if(!$('tip').hidden)drawTip();
  if(g.phase==='over'&&!seenOver){seenOver=true;over()}}
 let dlgKind_t=0;
 $('em').onclick=e=>{const x=e.target.dataset.e;if(x)act('emote',{e:x})};$('cf').onsubmit=e=>{e.preventDefault();const t=$('ci').value.trim();if(t){act('chat',{t});$('ci').value=''}};
@@ -133,7 +133,7 @@ function panel(){const g=V.game,me=mi(),p=g.ps[me],A=$('act'),mine=g.turn===me;l
   if(t.to===me){on=true;h+=`<div class="row" style="margin-top:8px">${B('accept','接受','g',`data-id="${t.id}"`)}${B('reject','拒绝','',`data-id="${t.id}"`)}</div>`}else if(t.f===me)h+=B('cancel','撤回','s')}
  else if(g.phase==='auction'){const x=g.auc,b=BOARD[x.t],no=x.passed.includes(me);h=`<b>🔨 拍卖 ${b.n}</b> <span class="mut">原价 ${b.price}</span><div>当前 <b style="font-size:20px">¥${x.bid}</b> ${x.lead>=0?esc(g.ps[x.lead].name):'无人出价'}</div>`;
   if(!no){on=true;h+=`<div class="row" style="margin-top:6px">${[100,500,1000].map(d=>B('bid','+'+d,'g',`data-v="${x.bid+d}" ${x.lead===me||x.bid+d>p.cash?'disabled':''}`)).join('')}${B('pass','放弃','',x.lead===me?'disabled':'')}</div>`}else h+='<div class="mut">你已放弃</div>'}
- else if(!mine)h=`<b>等 ${esc(g.ps[g.turn].name)} 操作…</b><div class="mut">可以点格子看租金，点玩家看资产。</div>`;
+ else if(!mine)h=`<b>等 ${esc(g.ps[g.turn].name)} 操作…</b><div class="mut">点格子看详情（电脑上把鼠标移上去即可），点玩家看资产。</div>`;
  else{on=true;
   if(g.phase==='roll')h=`<div class="row">${B('roll',p.jail?`掷对子出狱（第 ${p.jail} 次）`:g.again?'🎲 对子，再掷一次':'🎲 掷骰子','p','style="flex:1;font-size:18px"')}${p.jail?B('bail','付 500 出狱','',p.cash<500?'disabled':'')+(p.cards?B('usecard','用出狱卡','g'):''):''}${B('trade','交易')}</div>`;
   if(g.phase==='buy'){const b=BOARD[g.buy];h=`<b>买下 ${b.n}？</b> <span class="mut">现金 ${p.cash}</span><div class="row" style="margin-top:6px">${B('buy','¥'+b.price+' 买下','g',p.cash<b.price?'disabled':'')}${B('skip','不买，拍卖')}${B('info','看租金','',`data-t="${g.buy}"`)}</div>`}
@@ -141,19 +141,38 @@ function panel(){const g=V.game,me=mi(),p=g.ps[me],A=$('act'),mine=g.turn===me;l
   if(g.phase==='end')h=`<div class="row">${B('end','结束回合','p','style="flex:1;font-size:18px"')}${B('mine','我的地产')}${B('trade','交易')}</div>`}
  A.classList.toggle('me',on);const nh=h+'<div class="bar2"><i id="tb"></i></div>';if(A._h!==nh)A.innerHTML=A._h=nh}
 $('act').onclick=async e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;const a=b.dataset.a,d={};if(a==='result')return over();if(a==='info')return tile(+b.dataset.t);if(a==='mine')return person(mi());if(a==='trade')return trade();
- if(a==='bust'&&!confirm(V.game.ps[mi()].re?'清算全部资产，带 6000 现金东山再起（仅此一次）？':'确定破产出局吗？'))return;if(b.dataset.v)d.v=+b.dataset.v;if(b.dataset.id)d.id=+b.dataset.id;b.disabled=true;if(!await act(a,d))b.disabled=false};
+ if(a==='bust'&&!confirm(V.game.ps[mi()].re?'清算全部资产，带 7500 现金东山再起（仅此一次）？':'确定破产出局吗？'))return;if(b.dataset.v)d.v=+b.dataset.v;if(b.dataset.id)d.id=+b.dataset.id;b.disabled=true;if(!await act(a,d))b.disabled=false};
 setInterval(()=>{if(!V||!V.game||$('game').hidden)return;const g=V.game,n=Date.now()/1000-skew,dl=g.trade?g.trade.dl:g.deadline,t=$('tb');if(t)t.style.width=g.phase==='over'?0:Math.max(0,Math.min(100,(dl-n)/45*100))+'%';
  const Q=g.end_at-n,m=Math.max(0,Math.floor(Q/60)),s=Math.max(0,Math.floor(Q%60));$('clk').innerHTML=`第 ${g.round} 轮 · ${!g.end_at?'不限时':Q>0?`剩 ${m}:${String(s).padStart(2,'0')}`:'最后一轮'} · <span id="pool">公益金 ${g.pool}</span>`},300);
 function open_(k,h){dlgKind=k;const d=$('dlg');d.innerHTML=h;if(!d.open)d.showModal()}function close_(){dlgKind='';$('dlg').close()}
 $('dlg').onclose=()=>dlgKind='';$('dlg').onclick=e=>{if(e.target===$('dlg')||e.target.dataset.x)close_()};
 const X='<button data-x="1" style="width:100%;margin-top:12px">关闭</button>';
-function tile(i){dlgKind_t=i;const b=BOARD[i],g=V.game,r=g.pr[i],me=mi();if(!r)return open_('tile',`${ART.svg(b.n,'big')}<h3 style="text-align:center">${b.n}</h3><p>${{go:`经过或停在这里领 ${MAPS[MAP].go}。`,jail:'路过无事。入狱后掷对子、付 500 或用出狱卡离开，第三次仍失败则付 500。',park:'停在这里领取一半公益金；受扶弱照顾的玩家可全部领走。',gift:'停在这里得 1000，其他每位玩家各得 200。',gojail:'直接进监狱，不领起点奖金。',chance:'抽一张机会卡。',chest:'抽一张命运卡。',tax:'缴 '+b.amt+'，进入公益金。'}[b.k]}</p>`+X);
- let rows;const n=BOARD.filter((x,t)=>x.g===b.g&&g.pr[t].o===r.o&&r.o>=0).length,all=n===BOARD.filter(x=>x.g===b.g).length;
+// 地块详情：手机点击（弹窗）与电脑悬停（浮层）共用同一份内容
+const card=b=>`<div class="tc" style="--g:${GC[b.g]||'var(--gold)'}">${ART.svg(b.n,'big')}</div>`;
+function detail(i){const b=BOARD[i],g=V.game,r=g.pr[i],here=g.ps.filter(p=>!p.out&&p.pos===i),who=here.length?`<p class="mut">在这里：${here.map(p=>av(p.id,p.face)+' '+esc(p.name)).join('、')}</p>`:'';
+ if(!r)return card(b)+`<h3>${b.n}</h3><p>${{go:`经过或停在这里领 ${MAPS[MAP].go}。`,jail:'路过无事。入狱后掷对子、付 500 或用出狱卡离开，第三次仍失败则付 500。',park:`停在这里领取一半公益金（现有 ${g.pool}）；受扶弱照顾的玩家可全部领走。`,gift:'停在这里得 1000，其他每位玩家各得 200。',gojail:'直接进监狱，不领起点奖金。',chance:'抽一张机会卡。',chest:'抽一张命运卡。',tax:'缴 '+b.amt+'，进入公益金。'}[b.k]}</p>`+who;
+ const G=BOARD.map((x,t)=>t).filter(t=>BOARD[t].g===b.g),n=r.o<0?0:G.filter(t=>g.pr[t].o===r.o).length,all=n===G.length;let rows;
  if(b.k==='street')rows=[['空地',b.rent[0]],['集齐同色',b.rent[0]*2],...[1,2,3,4].map(k=>[k+' 栋房',b.rent[k]]),['酒店',b.rent[5]]].map((x,k)=>[...x,r.o>=0&&!r.m&&(r.h?k===r.h+1:k===(all?1:0))]);
- else if(b.k==='rail')rows=[1,2,3,4].map(k=>[`拥有 ${k} 个车站`,250*2**(k-1),k===n]);else rows=MAPS[MAP].util.map((x,k)=>[`拥有 ${k+1} 个`,'点数×'+x,n===k+1]);
- let bt='';if(r.o===me&&me>=0&&g.turn===me&&['roll','end','debt'].includes(g.phase)&&!g.trade){const c=(a,t)=>`<button class="s g" data-m="${a}">${t}</button>`;bt='<div class="row" style="margin-top:10px">';
-  if(g.phase!=='debt'){if(b.k==='street'&&all&&r.h<5&&!r.m)bt+=c('build','盖房 -'+b.cost);if(r.m)bt+=c('unmort','赎回 -'+Math.floor(b.price*55/100))}if(r.h)bt+=c('sell','卖房 +'+b.cost/2);if(!r.m&&!r.h)bt+=c('mort','抵押 +'+b.price/2);bt+='</div>'}
- open_('tile',`<div style="background:linear-gradient(#fff0,color-mix(in srgb,${GC[b.g]} 30%,#fff));border-bottom:10px solid ${GC[b.g]};border-radius:12px;margin-bottom:8px">${ART.svg(b.n,'big')}</div><h3>${b.n} <span class="mut">¥${b.price}${b.cost?' · 盖房 '+b.cost:''}</span></h3><p class="mut">${r.o<0?'无主':'归 '+esc(g.ps[r.o].name)}${r.m?' · 已抵押，不收租':''}</p><table>${rows.map(x=>`<tr class="${x[2]?'on':''}"><td>${x[0]}</td><td>${x[1]}</td></tr>`).join('')}</table>${bt}${X}`)}
+ else if(b.k==='rail')rows=[1,2,3,4].map(k=>[`拥有 ${k} 个交通枢纽`,RAIL*2**(k-1),k===n&&!r.m]);else rows=MAPS[MAP].util.map((x,k)=>[`拥有 ${k+1} 个`,'点数×'+x,k+1===n&&!r.m]);
+ const now=rows.find(x=>x[2]),o=r.o>=0&&g.ps[r.o];
+ return card(b)+`<h3>${b.n} <span class="mut">地价 ¥${b.price}</span></h3><p>${o?`<b style="color:${PC[r.o]}">●</b> 归 ${av(o.id,o.face)} ${esc(o.name)} · ${r.m?'已抵押，不收过路费':`当前过路费 <b>${now[1]}</b>`}`:'无主，停在这里可以购买'}</p>
+ <table>${rows.map(x=>`<tr class="${x[2]?'on':''}"><td>${x[0]}</td><td>${x[1]}</td></tr>`).join('')}</table><p class="mut">${b.cost?`盖房每栋 ${b.cost} · `:''}抵押可得 ${Math.floor(b.price/2)} · 赎回 ${Math.floor(b.price*55/100)}</p>
+ <div class="same">${b.k==='street'?'同色':'同类'}：${G.map(t=>`<span style="--o:${g.pr[t].o<0?'#b9b3a2':PC[g.pr[t].o]}" class="${t===i?'on':''}">${BOARD[t].n}</span>`).join('')}</div>`+who}
+function tile(i){dlgKind_t=i;hideTip();const b=BOARD[i],g=V.game,r=g.pr[i],me=mi();let bt='';
+ if(r&&r.o===me&&me>=0&&g.turn===me&&['roll','end','debt'].includes(g.phase)&&!g.trade){const all=!BOARD.some((x,t)=>x.g===b.g&&g.pr[t].o!==me),c=(a,t)=>`<button class="s g" data-m="${a}">${t}</button>`;bt='<div class="row" style="margin-top:10px">';
+  if(g.phase!=='debt'){if(b.k==='street'&&all&&r.h<5&&!r.m)bt+=c('build','盖房 -'+b.cost);if(r.m)bt+=c('unmort','赎回 -'+Math.floor(b.price*55/100))}if(r.h)bt+=c('sell','卖房 +'+b.cost/2);if(!r.m&&!r.h)bt+=c('mort','抵押 +'+Math.floor(b.price/2));bt+='</div>'}
+ open_('tile',detail(i)+bt+X)}
+// 电脑：鼠标停在格子或地图图钉上（键盘 Tab 聚焦也行）显示浮层；触屏走点击弹窗
+let tipT=-1,tipE=null,tipW=0;
+function hideTip(){clearTimeout(tipW);tipT=-1;tipE=null;$('tip').hidden=true}
+function drawTip(){const t=$('tip');if(tipT<0||!V||!V.game||!tipE.isConnected)return hideTip();const h=detail(tipT);if(t._h!==h)t.innerHTML=t._h=h;t.hidden=false;
+ const a=tipE.getBoundingClientRect(),w=t.offsetWidth,k=t.offsetHeight,W=innerWidth,H=innerHeight,m=$('board').getBoundingClientRect(),cx=a.left+a.width/2,cy=a.top+a.height/2;
+ // 浮层朝棋盘中心一侧展开，不挡住所指的格子
+ let x=cx-w/2,y=cy-k/2;const dx=(cx-m.left)/m.width-.5,dy=(cy-m.top)/m.height-.5;if(Math.abs(dx)>=Math.abs(dy))x=dx<0?a.right+8:a.left-w-8;else y=dy<0?a.bottom+8:a.top-k-8;
+ t.style.left=Math.max(6,Math.min(W-w-6,x))+'px';t.style.top=Math.max(6,Math.min(H-k-6,y))+'px'}
+function showTip(e,ms){if(!V||!V.game||$('dlg').open)return;const b=e.target.closest('[data-t]');if(!b)return hideTip();if(+b.dataset.t===tipT&&b===tipE)return;clearTimeout(tipW);const first=$('tip').hidden;tipT=+b.dataset.t;tipE=b;tipW=setTimeout(drawTip,first?ms:30)}
+$('board').addEventListener('pointerover',e=>{if(e.pointerType==='mouse')showTip(e,180)});$('board').addEventListener('pointerleave',hideTip);
+$('board').addEventListener('focusin',e=>{if(e.target.matches(':focus-visible'))showTip(e,0)});$('board').addEventListener('focusout',hideTip);addEventListener('scroll',hideTip,{passive:true});
 $('dlg').addEventListener('click',e=>{const m=e.target.dataset.m,t=e.target.dataset.o;if(m)act(m,{t:dlgKind_t});if(t)tile(+t);if(e.target.dataset.tp)trade(+e.target.dataset.tp)});
 function person(i){const g=V.game,p=g.ps[i],me=mi();open_('person',`<h3>${av(p.id,p.face)} ${esc(p.name)}</h3><div>现金 ¥${p.cash} · 总资产 ¥${p.net} · 出狱卡 ${p.cards} · ${p.re?'🛟 还有一次再起机会':'已无再起机会'}</div><div class="mut">累计收租 ${p.st.rin} · 付租 ${p.st.rout} · 获得扶弱 ${p.st.aid}</div><div class="chips" style="margin-top:10px">${BOARD.map((b,t)=>g.pr[t]&&g.pr[t].o===i?`<button data-o="${t}" style="border-color:${GC[b.g]}">${b.n}${g.pr[t].h===5?'🏨':'🏠'.repeat(g.pr[t].h)}${g.pr[t].m?'（抵押）':''}</button>`:'').join('')||'还没有地产'}</div>${i!==me&&me>=0&&g.turn===me&&['roll','end'].includes(g.phase)&&!p.out?`<button class="g" data-tp="${i}">和TA交易</button>`:''}${X}`)}
 function trade(to){const g=V.game,me=mi(),o=g.ps.map((p,i)=>i).filter(i=>i!==me&&!g.ps[i].out);if(!tr||to!==undefined||!o.includes(tr.to))tr={to:to??o[0],give:[],get:[],cash:0};drawTrade()}
@@ -176,7 +195,7 @@ function hmac(k,m){const p=x=>{const a=new Uint8Array(64).fill(x);k.forEach((b,i
 function verify(){const g=V.game,E=new TextEncoder(),out=$('vr'),seed=E.encode(g.seed),key=seed.length>64?sha256(seed):seed,hx=[...sha256(seed)].map(x=>x.toString(16).padStart(2,'0')).join('');let bad=0;
  const d=c=>Number(new DataView(hmac(key,E.encode(String(c))).buffer).getBigUint64(0)%6n)+1;for(const[c,,a,b]of g.dice_log)if(d(c)!==a||d(c+1)!==b)bad++;
  const pin=store.get('fp:'+V.code+':'+g.start);out.textContent=hx===g.commit&&!bad&&(!pin||pin===g.commit)?`✅ 指纹一致，${g.dice_log.length} 次掷骰全部吻合`:'❌ 核对不通过'}
-function rules(){const g=V&&V.game;open_('rules',`<h3>规则</h3><ul style="padding-left:20px;margin:0"><li>初始 15000，经过起点领 2000（52 格地图领 2500）。先手有优势，所以每晚一位出手多 500，经大量模拟校准。</li><li>停在无主地可买；不买就拍卖，人人可竞价。</li><li>集齐同色租金翻倍，可以均匀盖房，5 级为酒店。</li><li>掷出对子再走一次，连续三次入狱。</li><li>欠款时可卖房、抵押；仍还不起就破产清算：债主只拿到变现所得，地产重新开放给所有人。</li><li>🛟 每人有一次“东山再起”：首次破产后带 6000 现金继续玩，第二次才出局。</li><li>请客、生日类卡牌总额固定，不因人多而变重。</li><li>税费和罚款进公益金，停在公益站领一半。</li><li>🧧 红包雨（52 格地图）：踩中者得 1000，其他人各得 200。</li><li>时间到后打完当前整轮，按总资产排名。</li><li>总资产 = 现金 + 地价（抵押算半价）+ 房屋成本。</li></ul><h3 style="margin-top:12px">扶弱 🌱</h3><p style="margin:0">第 4 轮起，仅帮助总资产最低且明显低于平均的那一位（在场 5 人以上时为两位）；一旦追上就停止。骰子和抽牌从不偏向任何人。</p>${g?`<p class="mut" style="word-break:break-all">本局种子指纹：${g.commit}</p>`:''}${X}`)}
+function rules(){const g=V&&V.game;open_('rules',`<h3>规则</h3><ul style="padding-left:20px;margin:0"><li>初始 15000，经过起点领 2500（52 格地图领 3000）。先手有优势，所以每晚一位出手多 500，经大量模拟校准。</li><li>停在无主地可买；不买就拍卖，人人可竞价。</li><li>集齐同色租金翻倍，可以均匀盖房，5 级为酒店。</li><li>掷出对子再走一次，连续三次入狱。</li><li>欠款时可卖房、抵押；仍还不起就破产清算：债主只拿到变现所得，地产重新开放给所有人。</li><li>🛟 每人有一次“东山再起”：首次破产后带 7500 现金继续玩，第二次才出局。</li><li>请客、生日类卡牌总额固定，不因人多而变重。</li><li>税费和罚款进公益金，停在公益站领一半。</li><li>🧧 红包雨（52 格地图）：踩中者得 1000，其他人各得 200。</li><li>时间到后打完当前整轮，按总资产排名。</li><li>总资产 = 现金 + 地价（抵押算半价）+ 房屋成本。</li></ul><h3 style="margin-top:12px">扶弱 🌱</h3><p style="margin:0">第 4 轮起，仅帮助总资产最低且明显低于平均的那一位（在场 5 人以上时为两位）；一旦追上就停止。骰子和抽牌从不偏向任何人。</p>${g?`<p class="mut" style="word-break:break-all">本局种子指纹：${g.commit}</p>`:''}${X}`)}
 $('rl').onclick=rules;const sl=()=>$('snd').textContent=mute?'🔇 声音关':'🔊 声音开';$('snd').onclick=()=>{mute=!mute;store.set('mute',mute?'1':'0');sl()};sl();
 $('hero').insertAdjacentHTML('beforeend',ART.world());$('nm').value=store.get('nm')||'';face=FACES[Math.floor(Math.random()*12)];
 {const c=location.hash.slice(1).toUpperCase();let m=null;try{m=JSON.parse(store.get('me:'+c))}catch(e){}if(c&&m){ME=m;connect()}else{home();if(c)$('cd').value=c}}

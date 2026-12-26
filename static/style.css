@@ -72,5 +72,9 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{padding:4px 6px;bord
 #toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#222e;color:#fff;padding:9px 16px;border-radius:20px;z-index:99;display:none;max-width:90vw}
 @media(min-width:900px){#game{grid-template-columns:minmax(0,1fr) 370px;align-items:start}#side{height:calc(100vh - 12px)}#act{position:static}#logc{flex:1;min-height:0;display:flex;flex-direction:column}#log{flex:1;height:auto}}
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01s!important;animation-iteration-count:1!important}}
-dialog[open]{animation:pop .22s}.big{display:block;width:120px;height:120px;margin:0 auto 6px}
+dialog[open]{animation:pop .22s}.tc{background:linear-gradient(#fff0,color-mix(in srgb,var(--g) 30%,#fff));border-bottom:10px solid var(--g);border-radius:12px;margin-bottom:8px}
+#dlg p,#tip p{margin:6px 0}.same{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:13px}.same span{border:2px solid var(--o);border-radius:7px;padding:0 6px}.same .on{background:color-mix(in srgb,var(--o) 25%,#fff);font-weight:700}
+#tip{position:fixed;z-index:50;width:272px;background:var(--panel);border-radius:14px;padding:11px;box-shadow:0 8px 30px #0008;pointer-events:none;font-size:14px;animation:fade .15s}@keyframes fade{from{opacity:0}}#tip .big{width:76px;height:76px;margin-bottom:0}#tip td{padding:2px 6px;font-size:13px}#tip h3{margin:0}
+@media(hover:hover){.t:hover{filter:brightness(1.06);box-shadow:inset 0 0 0 3px var(--gold);z-index:1}.pin{cursor:pointer}.pin:hover{opacity:1}}
+.big{display:block;width:120px;height:120px;margin:0 auto 6px}
 [hidden]{display:none!important}

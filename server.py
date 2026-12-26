@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 import bot
-from engine import MAPS, Game, GameError, need
+from engine import MAPS, RAIL, Game, GameError, need
 
 HERE = Path(__file__).resolve().parent
 DATA = Path(os.environ.get('DATA_DIR', HERE / 'data')); DATA.mkdir(parents=True, exist_ok=True)
@@ -18,11 +18,11 @@ def page():
     rd = lambda n: (HERE / 'static' / n).read_text(encoding='utf-8')
     maps = {k: {x: m[x] for x in ('n', 'go', 'util', 'board')} for k, m in MAPS.items()}
     return (rd('index.html').replace('/*CSS*/', rd('style.css')).replace('/*ART*/', rd('art.js')).replace('/*APP*/', rd('app.js'))
-            .replace('/*MAPS*/{}', json.dumps(maps, ensure_ascii=False))).encode()
+            .replace('/*RAIL*/0', str(RAIL)).replace('/*MAPS*/{}', json.dumps(maps, ensure_ascii=False))).encode()
 PAGE = page(); PAGE_GZ = gzip.compress(PAGE)
 BIND = []     # 实际监听的 [地址, 端口]，启动后填入
 MODE = 'lan'
-VERSION = '2026.12.26'
+VERSION = '2026.12.26.2'
 MAX_ROOMS = int(os.environ.get('MAX_ROOMS', 60)); MAX_STREAMS, IDLE = MAX_ROOMS * 8, 2 * 3600
 ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 FACES = ['🐼', '🦊', '🐯', '🐸', '🐧', '🦄', '🐙', '🐲', '🐱', '🐶', '🐰', '🐷']
