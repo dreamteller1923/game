@@ -11,7 +11,7 @@ class Seats(unittest.TestCase):
         r.handle(self.a, 'addlocal', dict(name='丙')); self.c = r.members[2]; self.on(self.a, self.b)
     def on(self, *ms): self.r.subs = [dict(q=queue.Queue(), mid=m['id'], t=time.time()) for m in ms]
     def start(self, turn):
-        self.r.handle(self.a, 'start', {}); g = self.r.game; g.s['turn'] = self.r.idx(turn['id']); return g
+        self.r.handle(self.a, 'start', {}); g = self.r.game; g.s['turn'] = self.r.idx(turn['id']); self.r.push(); return g
     def bad(self, m, a, **d):
         with self.assertRaises(GameError): self.r.handle(m, a, d)
     def test_no_timeout(self):
@@ -37,6 +37,18 @@ class Seats(unittest.TestCase):
         self.r.handle(self.a, 'leave', {}); self.assertTrue(P(self.a)['auto'] and P(self.c)['auto'])
         self.r.handle(self.a, 'back', {}); self.assertFalse(P(self.a)['auto'] or P(self.c)['auto'])
         self.r.handle(self.a, 'sub', dict(id=self.c['id'])); self.r.handle(self.a, 'back', {}); self.assertTrue(P(self.c)['auto'])
+    def test_host_can_force_after_waiting(self):
+        g = self.start(self.b); k = self.b['id']; P = lambda: g.P(self.r.idx(k)); self.assertEqual(list(self.r.since), [k])
+        self.bad(self.a, 'sub', id=k); self.r.since[k] -= server.FORCE + 1; self.r.push()
+        d = self.r.add('丁', None); self.on(self.a, self.b, d); self.bad(d, 'sub', id=k)       # 只有房主可以
+        self.r.handle(self.b, 'chat', dict(t='hi')); self.r.handle(self.a, 'sub', dict(id=k)); self.assertTrue(P()['auto']); self.assertNotIn(k, self.r.since)
+        t = time.time() + 60
+        while g.s['turn'] == self.r.idx(k) and t < time.time() + 6000: self.r.tick(t); t += 60
+        self.assertNotEqual(g.s['turn'], self.r.idx(k))
+        self.r.handle(self.b, 'back', {}); self.assertFalse(P()['auto'])
+    def test_acting_restarts_the_clock(self):
+        g = self.start(self.b); k = self.b['id']; self.r.since[k] -= server.FORCE + 1; g.s['pr'][1]['o'] = self.r.idx(k)
+        self.r.handle(self.b, 'mort', dict(t=1)); self.bad(self.a, 'sub', id=k)
     def test_heartbeat(self):
         self.assertIn(self.b['id'], self.r.online())
         for s in self.r.subs: s['t'] -= server.STALE + 1
