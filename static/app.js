@@ -18,7 +18,7 @@ $('upf').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)re
 $('upb').onclick=()=>{if(mypic&&!usePic){usePic=true;store.set('usepic','1');home()}else $('upf').click()};
 function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',2600)}
 function beep(f,d=.09,ty='triangle',w=0){if(mute)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+w;o.type=ty;o.frequency.value=f;g.gain.setValueAtTime(.12,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d)}catch(e){}}
-async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw Error(j.err||'服务器没有响应');return j}
+async function post(u,b,signal){const r=await fetch(u,{signal,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw Error(j.err||'服务器没有响应');return j}
 // as：代表本机哪位玩家操作，默认是当前该行动的那位
 async function act(a,d={},as){if(!as&&V&&V.game){const i=mi();if(i>=0)as=V.game.ps[i].id}try{await post('/act',{room:ME.room,key:ME.key,a,as,...d});return true}catch(e){toast(e.message);return false}}
 function show(w){for(const i of['home','lobby','game'])$(i).hidden=i!==w}
@@ -26,10 +26,20 @@ function home(){show('home');$('faces').innerHTML=FACES.map(f=>`<button data-f="
 $('faces').onclick=e=>{const f=e.target.dataset.f;if(f){face=f;usePic=false;store.set('usepic','0');home()}};
 async function enter(u,room){const n=$('nm').value.trim();if(!n)return toast('先起个昵称吧');store.set('nm',n);try{ME=await post(u,{name:n,face,room});store.set('me:'+ME.room,JSON.stringify(ME));if(usePic)try{await sendPic(mypic)}catch(e){toast('头像上传失败：'+e.message)}history.replaceState(0,'','#'+ME.room);connect()}catch(e){toast(e.message)}}
 $('mk').onclick=()=>enter('/create');$('jn').onclick=()=>enter('/join',$('cd').value.trim().toUpperCase());
-function connect(){if(ES)ES.close();lastEv=-1;q=[];const es=ES=new EventSource(`/events?room=${ME.room}&key=${encodeURIComponent(ME.key)}`);let got=false;
+const TAB=Math.random().toString(36).slice(2,12);      // 标识这个网页，重连时让服务器替换掉旧连接
+function connect(){if(ES)ES.close();lastEv=-1;q=[];const es=ES=new EventSource(`/events?room=${ME.room}&key=${encodeURIComponent(ME.key)}&tab=${TAB}`);let got=false;
  es.onmessage=e=>{got=true;q.push(JSON.parse(e.data));pump()};
- es.onerror=()=>{if(es.readyState===2){if(!got){store.del('me:'+ME.room);$('cd').value=ME.room;ME=null;ES=null;home();toast('房间已失效，请重新加入')}else setTimeout(()=>ES===es&&connect(),2500)}else toast('正在重新连接…')}}
-setInterval(()=>{if(ME&&V)post('/act',{room:ME.room,key:ME.key,a:'ping'}).catch(()=>{})},20000);
+ es.onerror=()=>{if(ES!==es)return;if(es.readyState===2)setTimeout(()=>ES===es&&resync(true),got?1500:300);else toast('正在重新连接…')}}
+function expired(){store.del('me:'+ME.room);$('cd').value=ME.room;if(ES)ES.close();ME=V=ES=null;if($('dlg').open)close_();hideTip();home();toast('房间已失效，请重新加入')}
+// 切回游戏、网络恢复或设备唤醒时：马上报一次心跳，再重建连接拿最新局面；连不上就一直重试
+let syncing=false,must=false,hidAt=0,beatAt=Date.now();
+async function resync(force){must=must||!!force;if(!ME||syncing)return;syncing=true;const me=ME;let bad=0;
+ try{while(ME===me&&!document.hidden){const c=new AbortController(),t=setTimeout(()=>c.abort(),4000);
+  try{await post('/act',{room:me.room,key:me.key,a:'ping'},c.signal)}catch(x){if(ME!==me)return;if(/没有这个房间|身份失效/.test(x.message))return expired();if(!bad++)toast('正在重新连接…');await new Promise(r=>setTimeout(r,1000));continue}finally{clearTimeout(t)}
+  if(ME!==me)return;if(must||bad||!ES||ES.readyState!==1)connect();must=false;if(bad)toast('已重新连接');return}}finally{syncing=false}}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)hidAt=Date.now();else resync(Date.now()-hidAt>3000)});
+addEventListener('pageshow',e=>{if(e.persisted)resync(true)});addEventListener('online',()=>resync(true));
+setInterval(()=>{const n=Date.now(),slept=n-beatAt>60000;beatAt=n;if(slept&&!document.hidden)return resync(true);if(ME&&V)post('/act',{room:ME.room,key:ME.key,a:'ping'}).catch(()=>{})},20000);
 const wait=ms=>new Promise(r=>setTimeout(r,document.hidden?0:ms));
 async function pump(){if(busy)return;busy=true;try{while(q.length){const v=q.shift();try{await apply(v)}catch(e){console.error(e)}}}finally{busy=false}}
 async function apply(v){

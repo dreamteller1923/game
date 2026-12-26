@@ -22,7 +22,7 @@ def page():
 PAGE = page(); PAGE_GZ = gzip.compress(PAGE)
 BIND = []     # 实际监听的 [地址, 端口]，启动后填入
 MODE = 'lan'
-VERSION = '0.012.00'      # 0.功能.修复；测试版以 0 开头
+VERSION = '0.013.00'      # 0.功能.修复；测试版以 0 开头
 MAX_ROOMS = int(os.environ.get('MAX_ROOMS', 60)); MAX_STREAMS, IDLE = MAX_ROOMS * 8, 2 * 3600
 ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 FACES = ['🐼', '🦊', '🐯', '🐸', '🐧', '🦄', '🐙', '🐲', '🐱', '🐶', '🐰', '🐷']
@@ -252,16 +252,21 @@ class H(BaseHTTPRequestHandler):
         r = ROOMS.get(q.get('room', '').upper()); m = r and r.by_secret(q.get('key', ''))
         if not m: return self.send(403, dict(err='房间不存在或已失效'))
         if not streams.acquire(blocking=False): return self.send(503, dict(err='服务器满了'))
-        s = dict(q=queue.Queue(), mid=m['id'], t=time.time())
+        s = dict(q=queue.Queue(), mid=m['id'], t=time.time(), tab=q.get('tab', '')[:16])
         try:
             with r.lock:
+                for x in [x for x in r.subs if s['tab'] and x['mid'] == m['id'] and x['tab'] == s['tab']]:
+                    r.subs.remove(x); x['q'].put(None)          # 同一个网页重连：旧连接可能已经假死，直接替换
                 if sum(x['mid'] == m['id'] for x in r.subs) >= 4: return self.send(429, dict(err='打开的页面太多'))
                 r.subs.append(s); r.push()
             self.send_response(200); self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
             self.send_header('Cache-Control', 'no-cache, no-transform'); self.send_header('X-Accel-Buffering', 'no'); self.end_headers()
             while not r.dead:
-                try: b = b'data: ' + s['q'].get(timeout=5) + b'\n\n'
+                try: b = s['q'].get(timeout=5)
                 except queue.Empty: b = b': ping\n\n'
+                else:
+                    if b is None: break
+                    b = b'data: ' + b + b'\n\n'
                 self.wfile.write(b); self.wfile.flush()
         except OSError: pass
         finally:
