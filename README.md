@@ -6,6 +6,7 @@
 python3 server.py
 ```
 启动后会打印局域网地址，同一 Wi-Fi 的手机、电脑直接打开即可；房主用 localhost 打开时，“复制邀请链接”也会自动换成局域网地址。Windows 可双击 `start-lan.bat`。
+安卓手机也能当主机：在 Termux 里下载本仓库后运行 `sh start-termux.sh`（会自动安装 Python、保持唤醒并打开浏览器），并把 Termux 的电池限制设为“不受限制”。
 手机上不要打开 `127.0.0.1` 或 `localhost`，它们指的是手机自己。其他情况打不开时，检查防火墙是否放行 8221 端口，以及路由器是否开启了“AP 隔离”。
 
 ## 云端运行
@@ -57,8 +58,8 @@ python3 server.py
 在首页点“上传图片作为头像”，或在等待开局时点“换头像”。图片在浏览器里居中裁成 128×128 再上传，原图和照片里的位置信息不会离开设备；头像随房间保存，房间失效后一起删除。
 
 ## 开发
-- 版本号格式为 `v主版本.功能.修复`（如 `v0.013.01`），测试版主版本为 0，写在 `server.py` 的 `VERSION`
-- 规则与头像测试：`python3 -m unittest test_rules test_avatar test_seats`
+- 版本号格式为 `v主版本.功能.修复`（如 `v0.013.02`），测试版主版本为 0，写在 `server.py` 的 `VERSION`
+- 规则与头像测试：`python3 -m unittest test_rules test_avatar test_seats test_lan`
 - 平衡模拟：`python3 sim.py 1000 6 big`
 - 界面测试（需要 playwright）：`python test_ui.py 截图目录`，可用 `CHROMIUM` 指定浏览器路径
 - 前端源文件在 `static/`，启动时拼成一个网页，修改后需要重启。
