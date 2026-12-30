@@ -407,9 +407,10 @@ class Game:
             pots[0][0] = self.pot()
         hands = {}
         if showdown:
-            for p in self.live():
+            for p in self.after(self.button, self.live()):
                 p.shown = True
                 hands[p.id] = evaluate(p.hole + self.board)
+                self.log_hand(p)
         won = {}
         for amount, winners in pots:
             if showdown:
@@ -436,8 +437,18 @@ class Game:
         if not p or self.wait != 'hand' or not p.in_hand:
             raise GameError('现在不能亮牌')
         if not p.shown:
-            self.log(f"{p.name} 亮牌 {' '.join(map(pretty, p.hole))}")
+            self.log_hand(p)
         p.shown = True
+
+    def log_hand(self, p):
+        """记录亮出的底牌；公共牌已发时附上牌型和组成它的五张牌。"""
+        text = f"{p.name} 亮牌 {' '.join(map(pretty, p.hole))}"
+        if len(self.board) >= 3:
+            h = evaluate(p.hole + self.board)
+            ranks = [RANK[c] for c in h['cards']]
+            five = sorted(h['cards'], key=lambda c: (ranks.count(RANK[c]), RANK[c]), reverse=True)     # 成对的排在前面
+            text += f"，{h['name']}（{' '.join(map(pretty, five))}）"
+        self.log(text)
 
     # ---- 对外的局面 ----
     def view(self, pid):

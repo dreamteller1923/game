@@ -80,6 +80,28 @@ class Rules(unittest.TestCase):
         g.act(p2.id, 'call')
         self.assertEqual(p2.last, '全下 150')
 
+    def test_log_records_shown_hands(self):
+        logs = []
+        g, p0, p1 = setup([1000, 1000], 'As Kh Ad Qh 2c Ac 7d Kd 3c 7s 4c 9h')
+        g.log = logs.append
+        g.start_hand()                                   # 先发给 P1：AA，P0：KQ
+        g.act(p0.id, 'raise', 1000)
+        g.act(p1.id, 'call')
+        while g.wait == 'street':
+            g.advance()
+        self.assertEqual(logs[-3:], ['P1 亮牌 ♠A ♦A，葫芦（♠A ♦A ♣A ♦7 ♠7）', 'P0 亮牌 ♥K ♥Q，两对（♥K ♦K ♦7 ♠7 ♣A）', 'P1 赢得 2000（葫芦）'])
+
+    def test_log_records_voluntary_show(self):
+        logs = []
+        g, p0, p1 = setup([1000, 1000], 'As Kh Ad Qh 2c Ac 7d Kd 3c 7s 4c 9h')
+        g.log = logs.append
+        g.start_hand()
+        g.act(p0.id, 'fold')
+        self.assertFalse(any('亮牌' in x for x in logs))  # 没有展示就不泄露
+        g.show(p1.id)
+        g.show(p1.id)
+        self.assertEqual([x for x in logs if '亮牌' in x], ['P1 亮牌 ♠A ♦A'])
+
     def test_everyone_folds(self):
         g, p0, p1, p2 = setup([1000] * 3)
         g.start_hand()
