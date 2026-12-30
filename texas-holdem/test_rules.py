@@ -2,7 +2,7 @@ import json
 import random
 import unittest
 
-from engine import Game, GameError, evaluate
+from engine import DECK, Game, GameError, evaluate, strength
 
 
 def setup(stacks, deck=None):
@@ -101,6 +101,42 @@ class Rules(unittest.TestCase):
         g.show(p1.id)
         g.show(p1.id)
         self.assertEqual([x for x in logs if '亮牌' in x], ['P1 亮牌 ♠A ♦A'])
+
+    def test_drama_mode(self):
+        rnd = random.Random(5)
+        shuffled = lambda: rnd.sample(DECK, 52)
+        for n in (2, 6):
+            def play(make):
+                """真正发牌打到河牌，返回 (顺子以上的比例, 各座位获胜次数)"""
+                big, wins = 0, [0] * n
+                for _ in range(1500):
+                    g, *players = setup([1000] * n)
+                    g.make_deck = shuffled
+                    g.config['drama'] = make
+                    g.start_hand()
+                    assert len(set(g.deck + [c for p in players for c in p.hole])) == 52
+                    while g.wait != 'hand':
+                        if g.wait:
+                            g.advance()
+                        else:
+                            g.act(g.turn, 'check' if g.legal(g.turn)['canCheck'] else 'call')
+                    values = [strength(p.hole + g.board) for p in players]
+                    big += sum(v // 15 ** 5 >= 4 for v in values)
+                    for i, v in enumerate(values):
+                        wins[i] += v == max(values)
+                return big / 1500 / n, wins
+            normal, drama = play(False), play(True)
+            self.assertGreater(drama[0], normal[0] * 2.5)
+            self.assertLess(max(drama[1]) / min(drama[1]), 1.35)       # 不偏向任何座位
+
+    def test_drama_config(self):
+        g, *_ = setup([1000, 1000])
+        self.assertFalse(g.config['drama'])
+        base = {'sb': 10, 'bb': 20, 'stack': 2000, 'seconds': 30}
+        g.set_config({**base, 'drama': True})
+        self.assertIs(g.config['drama'], True)
+        g.set_config(base)
+        self.assertIs(g.config['drama'], False)
 
     def test_everyone_folds(self):
         g, p0, p1, p2 = setup([1000] * 3)

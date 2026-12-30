@@ -7,13 +7,16 @@ from types import SimpleNamespace
 
 from engine import DECK, MAX_SEATS, RANK, strength
 
-# loose 入池宽松度，aggr 进攻性，bluff 诈唬频率，sticky 跟注黏度，trap 慢打概率
-STYLES = [
-    dict(style='稳健', loose=0.85, aggr=0.65, bluff=0.8, sticky=0, trap=0.15),
-    dict(style='激进', loose=1.35, aggr=0.9, bluff=1.6, sticky=0.01, trap=0.08),
-    dict(style='黏人', loose=1.4, aggr=0.35, bluff=0.45, sticky=0.07, trap=0.2),
-    dict(style='狡猾', loose=1.05, aggr=0.7, bluff=1.25, sticky=0.02, trap=0.4),
-]
+# 打法。loose 入池宽松度，aggr 进攻性，bluff 诈唬频率，sticky 跟注黏度，trap 慢打概率
+TRAITS = ('loose', 'aggr', 'bluff', 'sticky', 'trap')
+STYLES = {
+    '石头': (0.6, 0.6, 0.35, -0.01, 0.1),
+    '稳健': (0.85, 0.65, 0.8, 0, 0.15),
+    '激进': (1.3, 0.9, 1.5, 0.01, 0.08),
+    '疯狂': (1.7, 1.0, 2.2, 0.03, 0.03),
+    '黏人': (1.4, 0.35, 0.45, 0.07, 0.2),
+    '狡猾': (1.05, 0.7, 1.25, 0.02, 0.4),
+}
 NAMES = ['阿尔法', '老千层', '河牌侠', '慢半拍', '铁公鸡', '大忽悠', '笑面虎', '算盘哥', '冷面', '跟到底', '小狐狸', '赌城客']
 
 
@@ -22,20 +25,44 @@ def clamp(x, lo, hi):
 
 
 class Brain:
-    def __init__(self, rnd=random):
-        s = rnd.choice(STYLES)
+    """一名电脑的打法与情绪。打法不固定：打一阵会换挡，大输大赢和对手的习惯也会促使它改变。"""
 
-        def vary(k):                 # 同一性格之间也略有差别
-            return s[k] * (0.85 + rnd.random() * 0.3)
-        self.style, self.sticky = s['style'], s['sticky']
-        self.loose, self.aggr, self.bluff, self.trap = vary('loose'), vary('aggr'), vary('bluff'), vary('trap')
+    def __init__(self, rnd=random):
         self.tilt = 0                # 输掉大底池后短暂上头：打得更松、更爱诈唬
         self.hand_no, self.bluffing = -1, False
+        self.switch(rnd, list(STYLES))
+        for k, v in self.target.items():
+            setattr(self, k, v)
 
-    def after_hand(self, lost, big_blind, won_uncontested, rnd=random):
-        """每局结束后更新情绪；返回是否主动亮出成功的诈唬。"""
+    def switch(self, rnd, styles, weights=None, hands=None):
+        """换成另一种打法；数值在随后几局里逐渐过渡，不会突然变脸。"""
+        self.style = rnd.choices(styles, weights)[0]
+        self.target = {k: v * (0.85 + rnd.random() * 0.3) for k, v in zip(TRAITS, STYLES[self.style])}     # 同一打法之间也略有差别
+        self.hands_left = hands or rnd.randint(6, 14)
+
+    def after_hand(self, lost, big_blind, won_uncontested, rnd=random, fold_rate=0.5):
+        """每局结束后更新情绪与打法；lost 为负表示赢。fold_rate 是对手面对下注时的弃牌率。
+
+        返回是否主动亮出成功的诈唬。
+        """
+        show = won_uncontested and self.bluffing and rnd.random() < 0.25
         self.tilt = 1 if lost > 40 * big_blind else max(0, self.tilt - 0.2)
-        return won_uncontested and self.bluffing and rnd.random() < 0.25
+        self.hands_left -= 1
+        if lost > 40 * big_blind and rnd.random() < 0.7:             # 大输：有人急着翻本，有人缩起来
+            self.switch(rnd, ['激进', '疯狂', '黏人', '稳健', '石头'], [3, 2, 1, 2, 2], rnd.randint(3, 7))
+        elif lost < -40 * big_blind and rnd.random() < 0.5:          # 大赢：气势正旺
+            self.switch(rnd, ['激进', '狡猾', '疯狂'], [3, 3, 1], rnd.randint(4, 9))
+        elif self.hands_left <= 0:
+            others = [s for s in STYLES if s != self.style]
+            weights = dict.fromkeys(STYLES, 1.0)
+            if fold_rate > 0.55:                                     # 对手爱弃牌：多施压
+                weights.update({'激进': 3, '疯狂': 2, '狡猾': 2})
+            elif fold_rate < 0.4:                                    # 对手爱跟注：少诈唬，等好牌
+                weights.update({'稳健': 3, '石头': 2, '疯狂': 0.3})
+            self.switch(rnd, others, [weights[s] for s in others])
+        for k, v in self.target.items():
+            setattr(self, k, getattr(self, k) + (v - getattr(self, k)) * 0.5)
+        return show
 
 
 # ---- 起手牌强度：Chen 公式换算成百分位，0 最强，1 最弱 ----

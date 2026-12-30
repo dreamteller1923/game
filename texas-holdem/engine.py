@@ -96,6 +96,26 @@ def evaluate(cards):
     return {'value': value, 'name': HAND_NAMES[value // 15 ** 5], 'cards': best}
 
 
+# ---- 戏剧化模式 ----
+DRAMA_SCORE = [0, 0, 1, 3, 5, 6, 10, 20, 35, 50]     # 与 HAND_NAMES 对应
+
+
+def drama_score(deck, n):
+    """n 人局打到河牌时的精彩程度。只看全桌牌型，不看是谁拿到，因此对每个座位都公平。"""
+    top = deck[::-1]
+    board = top[2 * n + 1:2 * n + 4] + [top[2 * n + 5], top[2 * n + 7]]      # 跳过三张烧牌
+    common = strength(board) // 15 ** 5
+    cats = sorted((strength([top[i], top[i + n]] + board) // 15 ** 5 for i in range(n)), reverse=True)
+    # 公共牌自带的牌型人人都有，不算精彩；第二大的牌型权重更高，鼓励大牌对撞
+    scores = [DRAMA_SCORE[c] if c > common else 0 for c in cats]
+    return scores[0] + 1.5 * scores[1]
+
+
+def dramatic_deck(make_deck, n):
+    """洗出多副牌，挑最精彩的一副。人越多本来就越容易出大牌，所以挑得越少。"""
+    return max((make_deck() for _ in range(max(5, 13 - n))), key=lambda deck: drama_score(deck, n))
+
+
 # ---- 牌局 ----
 class Player:
     def __init__(self, name, seat, stack, bot=False):
@@ -120,7 +140,7 @@ class Player:
 
 class Game:
     def __init__(self, config=None, make_deck=new_deck, log=lambda text: None):
-        self.config = {'sb': 10, 'bb': 20, 'stack': 2000, 'seconds': 30, **(config or {})}
+        self.config = {'sb': 10, 'bb': 20, 'stack': 2000, 'seconds': 30, 'drama': False, **(config or {})}
         self.make_deck, self.log = make_deck, log
         self.players = []                # 按加入顺序
         self.hand_no = 0
@@ -203,11 +223,12 @@ class Game:
         seconds = integer('seconds', 10, 300, '思考时间')
         if self.phase != 'idle':
             raise GameError('请先暂停，等本局结束后再改设置')
-        self.config = {'sb': sb, 'bb': bb, 'stack': stack, 'seconds': seconds}
+        drama = c.get('drama') is True
+        self.config = {'sb': sb, 'bb': bb, 'stack': stack, 'seconds': seconds, 'drama': drama}
         if self.hand_no == 0:
             for p in self.players:
                 p.chips = p.buy_in = stack
-        self.log(f'设置：盲注 {sb}/{bb}，筹码 {stack}，思考 {seconds} 秒')
+        self.log(f'设置：盲注 {sb}/{bb}，筹码 {stack}，思考 {seconds} 秒' + ('，戏剧化模式' if drama else ''))
 
     # ---- 牌局流程 ----
     def abort(self):
@@ -236,7 +257,7 @@ class Game:
             return False
         self.reset_table()
         self.hand_no += 1
-        self.deck = self.make_deck()
+        self.deck = dramatic_deck(self.make_deck, len(players)) if self.config['drama'] else self.make_deck()
         self.button = self.after(self.button, players)[0].seat
         ring = self.after(self.button, players)      # 小盲在首位，庄家在末位
         for p in players:

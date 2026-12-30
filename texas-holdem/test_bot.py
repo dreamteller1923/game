@@ -1,7 +1,7 @@
 import random
 import unittest
 
-from bot import Brain, decide, equity, has_draw, percentile
+from bot import STYLES, Brain, decide, equity, has_draw, percentile
 from engine import DECK, Game
 
 
@@ -81,6 +81,29 @@ class Bot(unittest.TestCase):
         print(f'六人局：入池率 {vpip:.0%}，翻牌后下注中诈唬占 {bluff:.0%}')
         self.assertTrue(0.15 < vpip < 0.5)
         self.assertTrue(0.1 < bluff < 0.45)
+
+    def test_style_changes(self):
+        rnd = random.Random(9)
+
+        def seen(fold_rate):
+            b, count, changes = Brain(rnd), {}, 0
+            for _ in range(3000):
+                old = b.style
+                b.after_hand(0, 20, False, rnd, fold_rate)
+                changes += b.style != old
+                count[b.style] = count.get(b.style, 0) + 1
+            return b, count, changes
+        _, nits, changes = seen(0.7)
+        _, callers, _ = seen(0.3)
+        self.assertEqual(set(nits), set(STYLES))                # 每种打法都会出现
+        self.assertTrue(200 < changes < 500)                     # 大约每 6~14 局换一次
+        self.assertGreater(nits['激进'], callers['激进'])        # 对手爱弃牌就多施压
+        self.assertGreater(callers['稳健'], nits['稳健'])
+        b = Brain(rnd)
+        b.switch(rnd, ['疯狂'], hands=99)
+        for _ in range(12):
+            b.after_hand(0, 20, False, rnd)
+        self.assertAlmostEqual(b.loose, b.target['loose'], delta=0.01)       # 逐渐过渡到新打法
 
 
 if __name__ == '__main__':

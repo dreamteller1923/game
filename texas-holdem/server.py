@@ -222,7 +222,9 @@ class Table:
         for p in g.players:
             if p.bot and p.in_hand:
                 won = p.id in winners
-                if self.brains[p.id].after_hand(0 if won else p.start_chips - p.chips, g.config['bb'], won and not g.result['showdown']):
+                rivals = [x for x in g.players if x is not p]
+                fold_rate = sum((x.folds + 2) / (x.faced + 4) for x in rivals) / len(rivals)
+                if self.brains[p.id].after_hand(p.start_chips - p.chips, g.config['bb'], won and not g.result['showdown'], fold_rate=fold_rate):
                     g.show(p.id)
 
     def tidy_bots(self):
