@@ -1,22 +1,22 @@
 # 联机德州扑克
 
-默认在同一 Wi-Fi 下玩：一台电脑本地启动当主机，其他人用手机或电脑的浏览器打开网页就能加入，最多 9 人，人不够可以用电脑玩家补位。不需要联网，也没有第三方依赖。
+默认在同一 Wi-Fi 下玩：一台电脑本地启动当主机，其他人用手机或电脑的浏览器打开网页就能加入，最多 9 人，人不够可以用电脑玩家补位。不需要联网，只用 Python 标准库。
 
 想异地联机时，也可以[部署到 Render](#可选部署到-render异地联机)。
 
 ## 开始
 
-1. 主机安装 [Node.js](https://nodejs.org/)（18 或更高版本）。
-2. 在本目录运行 `node server.js`，换端口用 `node server.js 8080`。需要房间密码时，macOS / Linux / Termux 用 `PASSWORD=密码 node server.js`，Windows PowerShell 用 `$env:PASSWORD='密码'; node server.js`。
+1. 主机安装 [Python](https://www.python.org/downloads/)（3.8 或更高版本）。
+2. 在本目录运行 `python server.py`（macOS / Linux 用 `python3`），Windows 也可以双击 `start-lan.bat`。换端口用 `python server.py 8080`。需要房间密码时，macOS / Linux / Termux 用 `PASSWORD=密码 python3 server.py`，Windows PowerShell 用 `$env:PASSWORD='密码'; python server.py`。
 3. 主机打开 `http://localhost:3000`；同一 Wi-Fi 下的朋友打开终端里显示的局域网地址，如 `http://192.168.1.5:3000`。
 4. 各自输入昵称入座，最早入座的人是房主，由房主（昵称前有 ★）点“开始”。人不够时，房主点牌桌左上角的“＋ 电脑”补位。
 
-朋友打不开时，先检查主机防火墙是否允许 Node.js 接受专用网络的连接，再确认路由器没有开启“AP 隔离 / 访客网络”。
+朋友打不开时，先检查主机防火墙是否允许 Python 接受专用网络的连接，再确认路由器没有开启“AP 隔离 / 访客网络”。
 
 ## 用安卓手机当主机
 
 1. 从 [F-Droid](https://f-droid.org/packages/com.termux/) 安装 Termux。
-2. 在 Termux 里运行 `pkg install nodejs`，把本目录放到手机上，进入目录后运行 `node server.js`。安装时需要联网，之后不需要。
+2. 在 Termux 里运行 `pkg install python`，把本目录放到手机上，进入目录后运行 `python server.py`。安装时需要联网，之后不需要。
 3. 运行 `termux-wake-lock`，并在系统设置里允许 Termux 后台运行，避免切到浏览器或锁屏后服务被暂停。
 4. 主机自己也用浏览器打开 `http://localhost:3000` 参加。
 
@@ -51,7 +51,7 @@
 ## 文件
 
 - `index.html`：网页界面
-- `server.js`：网络服务与计时
-- `game.js`：规则引擎
-- `bot.js`：电脑玩家的决策
-- `test.js`、`*.test.js`：测试，运行 `node --test`（`sim-helper.js` 是测试用的模拟对局）
+- `server.py`：网络服务与计时；`lan.py`：查找局域网地址
+- `engine.py`：规则引擎
+- `bot.py`：电脑玩家的决策
+- `test_*.py`：测试，运行 `python -m unittest`

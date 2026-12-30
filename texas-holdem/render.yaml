@@ -2,12 +2,12 @@
 services:
   - type: web
     name: texas-holdem
-    runtime: node
+    runtime: python
     plan: free
     region: singapore
     rootDir: texas-holdem
-    buildCommand: npm install
-    startCommand: npm start
+    buildCommand: "true"
+    startCommand: python server.py
     healthCheckPath: /health
     envVars:
       - key: PASSWORD # 房间密码，首次创建时由 Render 提示填写

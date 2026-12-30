@@ -1,0 +1,120 @@
+import json
+import random
+import unittest
+
+from engine import Game, GameError, evaluate
+
+
+def setup(stacks, deck=None):
+    g = Game(**({'make_deck': lambda: deck.split()[::-1]} if deck else {}))
+    players = [g.join(f'P{i}') for i in range(len(stacks))]
+    for p, chips in zip(players, stacks):
+        p.chips = chips
+    return (g, *players)
+
+
+class Rules(unittest.TestCase):
+    def test_hands(self):
+        order = [
+            ('As Kd 9h 7c 5s 3d 2h', '高牌'), ('As Ad 9h 7c 5s 3d 2h', '一对'), ('As Ad 9h 9c 5s 5d 2h', '两对'),
+            ('As Ad Ah 9c 5s 3d 2h', '三条'), ('As 2d 3h 4c 5s Kd Kh', '顺子'), ('2d 3h 4c 5s 6s Kd Kh', '顺子'),
+            ('As 9s 7s 3s 2s Ad Ah', '同花'), ('As Ad Ah 9c 9s 9d 2h', '葫芦'), ('2s 2d 2h 2c As Ad Ah', '四条'),
+            ('As 2s 3s 4s 5s 6d 7h', '同花顺'), ('As Ks Qs Js Ts 9s 8s', '皇家同花顺')]
+        prev = -1
+        for cards, name in order:
+            h = evaluate(cards.split())
+            self.assertEqual(h['name'], name, cards)
+            self.assertGreater(h['value'], prev, cards)
+            self.assertEqual(len(h['cards']), 5)
+            prev = h['value']
+        value = lambda s: evaluate(s.split())['value']
+        self.assertEqual(value('As Kd Qh Jc Ts 2d 3h'), value('Ad Ks Qh Jc Ts 4d 5h'))
+        self.assertGreater(value('As Ad Kh 7c 5s'), value('Ah Ac Qh 7c 5s'))
+
+    def test_heads_up_blinds(self):
+        g, a, b = setup([1000, 1000])
+        g.start_hand()
+        self.assertEqual((g.button, a.bet, b.bet, g.turn), (a.seat, 10, 20, a.id))
+        g.act(a.id, 'call')
+        self.assertEqual(g.turn, b.id)
+        self.assertTrue(g.legal(b.id)['canRaise'])       # 大盲仍有加注权
+        g.act(b.id, 'check')
+        g.advance()
+        self.assertEqual((len(g.board), g.turn), (3, b.id))
+
+    def test_side_pots(self):
+        # 庄 P0；发牌顺序 P1 P2 P0。P1=AA（短） P2=KK P0=QQ
+        g, p0, p1, p2 = setup([1000, 100, 500], 'As Ks Qs Ad Kd Qd 2c 3c 7h 8d 4c 9s 5c Jh')
+        g.start_hand()
+        g.act(p0.id, 'raise', 1000)
+        g.act(p1.id, 'call')
+        g.act(p2.id, 'call')
+        self.assertEqual(p0.chips, 500)                  # 多出的 500 无人跟，退回
+        while g.wait == 'street':
+            g.advance()
+        self.assertEqual((p0.chips, p1.chips, p2.chips), (500, 300, 800))
+
+    def test_short_all_in_does_not_reopen(self):
+        g, p0, p1, p2 = setup([1000, 150, 1000])
+        g.start_hand()
+        g.act(p0.id, 'raise', 100)
+        for bad in (120, 150.0, True, None, '150'):
+            with self.assertRaises(GameError):
+                g.act(p1.id, 'raise', bad)
+        g.act(p1.id, 'raise', 150)
+        self.assertEqual((g.legal(p2.id)['canRaise'], g.legal(p2.id)['minTo']), (True, 230))
+        g.act(p2.id, 'call')
+        self.assertEqual((g.turn, g.legal(p0.id)['canRaise']), (p0.id, False))
+
+    def test_everyone_folds(self):
+        g, p0, p1, p2 = setup([1000] * 3)
+        g.start_hand()
+        g.act(p0.id, 'fold')
+        g.act(p1.id, 'fold')
+        self.assertEqual((p2.chips, g.result['showdown']), (1010, False))
+        self.assertEqual(g.view(p0.id)['players'][2]['hole'], ['', ''])
+
+    def test_hidden_cards(self):
+        g, a, b = setup([1000, 1000])
+        g.start_hand()
+        for viewer in (g.view(a.id), g.bot_view(a.id)):
+            text = json.dumps(viewer)
+            self.assertTrue(all(f'"{c}"' in text for c in a.hole))
+            self.assertFalse(any(f'"{c}"' in text for c in b.hole))
+        self.assertFalse(any(f'"{c}"' in json.dumps(g.view(None)) for c in a.hole + b.hole))
+
+    def test_random_games(self):
+        """随机对局：筹码守恒且不会卡死。"""
+        rnd = random.Random(5)
+        for _ in range(300):
+            g, *_ = setup([rnd.randint(1, 1500) for _ in range(rnd.randint(2, 9))])
+            total = lambda: sum(p.chips + p.total for p in g.players)
+            start = total()
+            for _ in range(15):
+                if not g.start_hand():
+                    break
+                steps = 0
+                while g.wait != 'hand':
+                    steps += 1
+                    self.assertLess(steps, 500, '牌局卡死')
+                    if g.wait:
+                        g.advance()
+                        continue
+                    rules, r = g.legal(g.turn), rnd.randrange(10)
+                    if rnd.randrange(60) == 0:
+                        g.leave(rnd.choice(g.players).id)
+                    elif rules['canRaise'] and r < 3:
+                        g.act(g.turn, 'raise', rnd.randint(rules['minTo'], rules['maxTo']) if r else rules['minTo'])
+                    elif r == 3:
+                        g.act(g.turn, 'fold')
+                    else:
+                        g.act(g.turn, 'check' if rules['canCheck'] else 'call')
+                    self.assertEqual(total(), start)
+                    self.assertTrue(all(p.chips >= 0 for p in g.players))
+                if any(p.leaving for p in g.players):
+                    break                                # 离开者会带走筹码，不再核对
+                g.advance()
+
+
+if __name__ == '__main__':
+    unittest.main()
