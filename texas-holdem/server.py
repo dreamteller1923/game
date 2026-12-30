@@ -22,6 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
 
+from advisor import advise
 from bot import NAMES, Brain, decide
 from engine import MAX_SEATS, Game, GameError
 from lan import lan_ips
@@ -61,6 +62,7 @@ class Table:
         self.bot_seq, self.bot_at = -1, 0
         self.idle_since = None
         self.wrong_since, self.wrong = 0, 0
+        self.advice_key = self.advice = None
 
     def add_log(self, text, sender=None):
         self.log_id += 1
@@ -129,6 +131,18 @@ class Table:
             self.total = 0
         self.deadline = time.monotonic() + self.total
 
+    def advice_for(self, p):
+        """数学指导：只有其他座位全是电脑时才提供，有真人同桌就停用。"""
+        if not p or any(not x.bot and x is not p for x in self.game.players):
+            return {'available': False}
+        if p.advice and self.advice_key != (p.id, self.game.seq):
+            self.advice_key, self.advice = (p.id, self.game.seq), None
+            try:
+                self.advice = advise(self.game.bot_view(p.id))
+            except Exception:
+                traceback.print_exc()
+        return {'available': True, 'on': p.advice, 'result': self.advice if p.advice else None}
+
     def broadcast(self):
         self.sync_timer()
         host = self.host()
@@ -137,6 +151,7 @@ class Table:
             p = self.player(c.token)
             state = self.game.view(p.id if p else None)
             state.update(running=self.running, configured=self.configured, urls=self.urls, seq=self.game.seq, host=host.id if host else None,
+                         advice=self.advice_for(p),
                          logs=[x for x in self.logs if x['id'] > c.last_log],      # 只发新增的记录
                          left=round(left * 1000), total=round(self.total * 1000))
             c.last_log = self.log_id
@@ -293,6 +308,8 @@ class Table:
         elif kind == 'sit':
             me.sit_out, me.timeouts = bool(msg.get('out')), 0
             self.add_log(f"{me.name} {'暂离（下一局起）' if me.sit_out else '回到牌桌'}")
+        elif kind == 'advice':
+            me.advice = bool(msg.get('on'))
         elif kind == 'leave':
             g.leave(me.id)
             del self.tokens[token]

@@ -104,6 +104,7 @@ class Player:
         self.chips = self.buy_in = self.start_chips = stack
         self.connected, self.sit_out, self.leaving = True, False, False
         self.timeouts = 0
+        self.advice = False              # 是否开启数学指导
         self.faced = self.folds = 0      # 翻牌后面对下注的次数、其中弃牌的次数
         self.reset()
 
@@ -466,5 +467,5 @@ class Game:
         v['raises'] = self.raises
         for d in v['players']:
             p = self.get(d['id'])
-            d.update(entered=p.entered, pfRaises=p.pf_raises, aggression=p.aggression, faced=p.faced, folds=p.folds)
+            d.update(total=p.total, entered=p.entered, pfRaises=p.pf_raises, aggression=p.aggression, faced=p.faced, folds=p.folds)
         return v

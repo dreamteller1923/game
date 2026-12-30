@@ -97,6 +97,11 @@ header { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; padd
 .row { display: flex; gap: 8px; align-items: center; justify-content: center; }
 #sizing input[type=range] { flex: 1; min-width: 60px; padding: 0; accent-color: var(--gold); }
 #sizing input[type=number] { width: 92px; flex: none; padding: 5px 8px; }
+#advice { display: flex; align-items: center; justify-content: center; gap: 4px 18px; flex-wrap: wrap; padding: 6px 12px; border-radius: 9px; background: #12161d; font-variant-numeric: tabular-nums; }
+#advice b { font-size: 17px; color: var(--gold); }
+#advice span { color: var(--dim); font-size: 13px; }
+#acts button.hint { box-shadow: 0 0 0 3px var(--room), 0 0 0 5px #fff; }
+header button.active { border-color: var(--gold); color: var(--gold); }
 #presets button { flex: 1; padding: 7px 2px; font-size: 13px; font-weight: 600; }
 #presets button.on { border-color: var(--gold); color: var(--gold); }
 #acts button { flex: 1; padding: 7px 6px 6px; font-size: 18px; font-weight: 800; line-height: 1.2; }
@@ -144,6 +149,7 @@ dialog .row { margin-top: 18px; justify-content: flex-end; }
   .tag.d { width: 30px; height: 30px; border-width: 3px; font-size: 15px; line-height: 24px; }
   .last .rank { display: inline-block; font-size: 12px; line-height: 17px; }
   .rank { font-size: 12px; line-height: 21px; padding: 0 8px; } .seat.me .rank { font-size: 16px; line-height: 27px; }
+  #advice { gap: 0 12px; padding: 4px 8px; } #advice b { font-size: 15px; } #advice span { font-size: 12px; }
   #sizing input[type=number] { width: 78px; }
 }
 @media (max-height: 620px) { .seat.me { --cw: 44px; } #dock { min-height: 96px; padding-block: 6px; } }
@@ -156,6 +162,7 @@ dialog .row { margin-top: 18px; justify-content: flex-end; }
     <div id="info"></div>
     <button id="run" hidden></button>
     <button id="end" hidden>终止</button>
+    <button id="adviceBtn" hidden title="数学指导：胜率与下注建议">指导</button>
     <button id="sit" hidden></button>
     <button id="leave" hidden>离开</button>
     <button id="mute"></button>
@@ -171,6 +178,7 @@ dialog .row { margin-top: 18px; justify-content: flex-end; }
   </main>
   <section id="dock">
     <div id="status"></div>
+    <div id="advice" hidden></div>
     <div id="presets" class="row" hidden></div>
     <div id="sizing" class="row" hidden>
       <input id="range" type="range" aria-label="加注额滑块">
@@ -257,7 +265,7 @@ function connect() {
   };
   source.onerror = () => {
     $('info').textContent = '连接断开，正在重连…';
-    $('acts').hidden = $('sizing').hidden = $('presets').hidden = true;
+    $('acts').hidden = $('sizing').hidden = $('presets').hidden = $('advice').hidden = true;
     if (source.readyState === EventSource.CLOSED) setTimeout(connect, 2000);
   };
 }
@@ -402,7 +410,38 @@ function render() {
   document.title = mine ? '● 轮到你了' : '联机德州扑克';
 }
 
+// 数学指导：对手全是电脑时可开启
+function renderAdvice() {
+  const { available, on, result: r } = S.advice;
+  $('adviceBtn').hidden = !available;
+  $('adviceBtn').classList.toggle('active', !!on);
+  $('adviceBtn').setAttribute('aria-pressed', !!on);
+  const show = !!(available && on && r);
+  $('advice').hidden = !show;
+  const act = show && S.legal ? r.action : null;
+  $('fold').classList.toggle('hint', act === 'fold');
+  $('call').classList.toggle('hint', act === 'call' || act === 'check');
+  $('raise').classList.toggle('hint', act === 'raise');
+  if (!show) return;
+  const pct = (x) => (x * 100).toFixed(0) + '%';
+  const ev = (x) => (x >= 0 ? '+' : '−') + num(Math.abs(Math.round(x)));
+  let html = `<div>胜率 <b>${pct(r.win)}</b></div>`;
+  if (act) {
+    const pool = S.pot + S.legal.toCall;
+    const share = act === 'raise' ? (r.amount - S.currentBet) / pool : 0;
+    const label = { fold: 'Fold', check: 'Check', call: `Call ${num(S.legal.toCall)}`, raise: `Bet ${num(r.amount)}` }[act];
+    const size = act !== 'raise' ? '' : r.amount === S.legal.maxTo ? '（全下）' : `（底池的 ${pct(share)}）`;
+    const why = act === 'fold' ? `跟注至少需要 ${pct(r.odds)} 胜率`
+      : act === 'call' ? `只需 ${pct(r.odds)} 胜率，期望 ${ev(r.value)}`
+      : act === 'check' ? (r.win > r.fair ? '下注的期望不比过牌高' : `低于平均胜率 ${pct(r.fair)}，不宜下注`)
+      : `期望 ${ev(r.value)}，${S.legal.canCheck ? '过牌' : '跟注'}为 ${ev(r.passive)}`;
+    html += `<div>建议 <b>${label}</b>${size}</div><span>${why}</span>`;
+  } else html += `<span>对 ${r.opponents} 名对手的随机底牌</span>`;
+  $('advice').innerHTML = html;
+}
+
 function renderDock(me, isHost, live) {
+  renderAdvice();
   const L = S.legal;
   $('acts').hidden = !L;
   $('sizing').hidden = $('presets').hidden = !L || !L.canRaise;
@@ -430,7 +469,8 @@ function renderDock(me, isHost, live) {
     sizingKey = S.handNo + ':' + S.seq;
     $('range').min = $('amount').min = L.minTo;
     $('range').max = $('amount').max = L.maxTo;
-    setAmount(L.minTo);
+    const r = S.advice.on && S.advice.result;
+    setAmount(r && r.action === 'raise' ? r.amount : L.minTo); // 开启指导时直接填好建议的金额
   }
 }
 const readyCount = () => S.players.filter((p) => p.connected && p.chips > 0 && !p.sitOut).length;
@@ -488,6 +528,7 @@ $('endCancel').onclick = () => $('endDlg').close();
 const endTable = async (scope) => { askedConfig = false; if (await send('end', { scope })) $('endDlg').close(); };
 $('endBots').onclick = () => endTable('bots');
 $('endAll').onclick = () => endTable('all');
+$('adviceBtn').onclick = () => { if (!S.advice.on) sizingKey = ''; send('advice', { on: !S.advice.on }); };
 $('addBot').onclick = () => send('addBot');
 $('sit').onclick = () => {
   const me = S.players.find((p) => p.id === S.me);
