@@ -83,6 +83,23 @@ class Rules(unittest.TestCase):
             self.assertFalse(any(f'"{c}"' in text for c in b.hole))
         self.assertFalse(any(f'"{c}"' in json.dumps(g.view(None)) for c in a.hole + b.hole))
 
+    def test_folded_player_still_sees_own_hand(self):
+        g, p0, p1, p2 = setup([1000] * 3, 'As Ks 9s Ad Kd 9d 2c 9h 7h 8d 4c 9c 5c Jh')
+        g.start_hand()
+        for p, action in ((p0, 'call'), (p1, 'call'), (p2, 'check')):
+            g.act(p.id, action)
+        g.advance()
+        g.act(p1.id, 'check')
+        g.act(p2.id, 'check')
+        g.act(p0.id, 'raise', 20)
+        g.act(p1.id, 'fold')
+        self.assertEqual(g.view(p1.id)['myHand'], '一对')
+        self.assertEqual(g.view(p2.id)['players'][1]['hole'], ['', ''])      # 别人仍看不到
+        self.assertIsNone(g.view(None)['myHand'])
+        g.act(p2.id, 'call')
+        g.advance()
+        self.assertEqual((len(g.board), g.view(p1.id)['myHand']), (4, '两对'))
+
     def test_random_games(self):
         """随机对局：筹码守恒且不会卡死。"""
         rnd = random.Random(5)

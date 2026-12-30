@@ -55,6 +55,7 @@ class Table:
         self.tokens = {}            # token -> 玩家 id
         self.clients = []
         self.brains = {}            # 电脑玩家 id -> Brain
+        self.configured = False     # 房主完成设置后才能开始
         self.running = False
         self.timer_seq, self.deadline, self.total = -1, 0, 0
         self.bot_seq, self.bot_at = -1, 0
@@ -135,7 +136,7 @@ class Table:
         for c in self.clients[:]:
             p = self.player(c.token)
             state = self.game.view(p.id if p else None)
-            state.update(running=self.running, urls=self.urls, seq=self.game.seq, host=host.id if host else None,
+            state.update(running=self.running, configured=self.configured, urls=self.urls, seq=self.game.seq, host=host.id if host else None,
                          logs=[x for x in self.logs if x['id'] > c.last_log],      # 只发新增的记录
                          left=round(left * 1000), total=round(self.total * 1000))
             c.last_log = self.log_id
@@ -168,6 +169,19 @@ class Table:
             bot.leaving = True
             self.add_log(f'{bot.name} 打完本局后让座')
         raise GameError('座位已满，已请一名电脑让座，请在本局结束后再点入座')
+
+    def end(self, everyone):
+        """房主终止牌局：移除所有电脑，或移除自己以外的所有人并重新开桌。"""
+        g, host = self.game, self.host()
+        g.abort()
+        self.running, self.idle_since = False, None
+        g.players = [p for p in g.players if p is host or not (everyone or p.bot)]
+        self.tidy_bots()
+        if everyone:
+            g.hand_no, g.button, self.configured = 0, -1, False
+            host.chips = host.buy_in = g.config['stack']
+            host.sit_out = False
+        self.add_log('房主终止了牌局，' + ('已清空牌桌' if everyone else '已移除所有电脑，未打完的一局退回筹码'))
 
     def think_time(self, p):
         """思考时间随机，与牌力无关；真人都弃牌后加快节奏。"""
@@ -265,7 +279,7 @@ class Table:
             return {'token': token}
         if not me:
             raise GameError('请先入座')
-        if kind in ('run', 'config', 'kick', 'addBot') and self.host() is not me:
+        if kind in ('run', 'config', 'kick', 'addBot', 'end') and self.host() is not me:
             raise GameError('只有房主可以操作')
         if kind == 'act':
             if msg.get('seq') != g.seq:                      # 避免网络延迟时把操作用到下一轮
@@ -288,6 +302,8 @@ class Table:
                 self.add_log(text, me.name)
         elif kind == 'run':
             on = bool(msg.get('on'))
+            if on and not self.configured:
+                raise GameError('请先完成牌桌设置')
             if on and g.phase == 'idle':
                 self.tidy_bots()
             if on and len(g.eligible()) < 2:
@@ -299,6 +315,9 @@ class Table:
         elif kind == 'config':
             config = msg.get('config')
             g.set_config(config if isinstance(config, dict) else {})
+            self.configured = True
+        elif kind == 'end':
+            self.end(msg.get('scope') == 'all')
         elif kind == 'kick':
             target = g.get(msg.get('id'))
             if target and target is not me:

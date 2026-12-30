@@ -30,10 +30,15 @@ header { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; padd
 /* 牌桌 */
 #stage { position: relative; min-height: 0; overflow: hidden; }
 #felt { position: absolute; inset: 15% 11%; border-radius: 999px; background: var(--felt); border: 12px solid #10131a; box-shadow: 0 0 0 2px var(--line), inset 0 0 0 5px var(--felt-deep); }
-#center { position: absolute; left: 50%; top: 47%; transform: translate(-50%, -50%); text-align: center; width: max-content; max-width: 90%; }
+#center { position: absolute; z-index: 1; pointer-events: none; left: 50%; top: 47%; transform: translate(-50%, -50%); text-align: center; width: max-content; max-width: 90%; }
 #pot { font-size: 17px; font-weight: 700; margin-bottom: 8px; min-height: 25px; font-variant-numeric: tabular-nums; }
 #board { display: flex; gap: 6px; justify-content: center; }
-#msg { margin-top: 9px; min-height: 24px; max-width: 340px; margin-inline: auto; color: var(--gold); font-weight: 600; }
+#msg { margin-top: 10px; min-height: 28px; max-width: 420px; margin-inline: auto; color: var(--gold); font-size: 19px; font-weight: 700; }
+#msg:not(:empty) { width: fit-content; padding: 3px 14px; border-radius: 16px; background: #0d1117e6; }
+#lobby button { pointer-events: auto; }
+#lobby p { margin-bottom: 12px; font-variant-numeric: tabular-nums; }
+#lobby p b { display: block; font-size: 18px; }
+#lobby button { padding: 11px 20px; font-size: 16px; font-weight: 700; }
 .slot { width: var(--cw); height: calc(var(--cw) * 1.4); border-radius: 6px; border: 1.5px dashed #ffffff2b; }
 
 .card { width: var(--cw); height: calc(var(--cw) * 1.4); border-radius: calc(var(--cw) * .12); background: var(--card); box-shadow: 0 1px 4px #0007; position: relative; flex: none; font-weight: 700; line-height: 1; text-align: left; }
@@ -62,10 +67,24 @@ header { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; padd
 .seat.turn .last { color: var(--gold); } .seat.won .last { color: #8fe0b2; }
 .time { position: absolute; left: 0; bottom: 0; height: 4px; width: 100%; background: var(--gold); transform-origin: left; animation: drain linear both; }
 @keyframes drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
-.tag { position: absolute; left: calc(100% + 4px); top: 4px; min-width: 23px; height: 23px; padding: 0 5px; border-radius: 12px; font-size: 11px; line-height: 23px; text-align: center; font-weight: 800; background: #56657b; }
-.tag.d { background: #fff; color: #111; left: auto; right: calc(100% + 4px); }
-.bet { margin-top: 4px; padding: 0 10px; border-radius: 11px; background: #0d1117d9; color: var(--gold); font-size: 13px; line-height: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.seat.me .bet { order: -1; margin: 0 0 5px; }
+/* 庄家与盲注标记放在靠牌桌中心的一侧；自己的放在名牌两端 */
+.tags { position: absolute; left: calc(100% + 5px); top: 0; display: flex; align-items: center; gap: 4px; }
+.seat.right .tags { left: auto; right: calc(100% + 5px); flex-direction: row-reverse; }
+.seat.me { z-index: 1; }
+.seat.me .tags { left: 6px; right: 6px; top: auto; bottom: 7px; justify-content: space-between; pointer-events: none; }
+.tag { min-width: 25px; height: 25px; padding: 0 5px; border-radius: 13px; font-size: 11px; line-height: 25px; text-align: center; font-weight: 800; background: #56657b; }
+/* 庄家：一枚白底金边的大筹码 */
+.tag.d { flex: none; width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 4px solid var(--gold); box-shadow: 0 0 0 2px #10131a, 0 2px 6px #000a; background: #fff; color: #10131a; font-size: 17px; line-height: 28px; }
+/* 牌型 */
+.rank { padding: 0 12px; border-radius: 13px; background: #e9edf3; color: #1a212c; font-size: 14px; line-height: 25px; font-weight: 800; white-space: nowrap; }
+.seat.won .rank { background: var(--gold); }
+.seat.me .rank { font-size: 18px; line-height: 31px; padding: 0 16px; border-radius: 16px; background: var(--gold); }
+.seat.me.out .rank { background: #b9c2cf; } /* 弃牌后仍显示，用灰色区分 */
+.seat.me.out .card { opacity: .6; }
+/* 牌型与下注额悬浮在座位外侧，不影响座位本身的位置 */
+.pills { position: absolute; top: 100%; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 0; }
+.seat.me .pills { top: auto; bottom: 100%; flex-direction: column-reverse; }
+.bet { padding: 0 10px; border-radius: 11px; background: #0d1117d9; color: var(--gold); font-size: 13px; line-height: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .kick { position: absolute; right: 0; top: 0; padding: 0 6px; border: 0; background: none; color: var(--dim); line-height: 22px; }
 
 #addBot { position: absolute; left: 10px; top: 10px; padding: 5px 10px; font-size: 13px; }
@@ -78,8 +97,10 @@ header { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; padd
 .row { display: flex; gap: 8px; align-items: center; justify-content: center; }
 #sizing input[type=range] { flex: 1; min-width: 60px; padding: 0; accent-color: var(--gold); }
 #sizing input[type=number] { width: 92px; flex: none; padding: 5px 8px; }
-#sizing button { padding: 5px 10px; font-size: 13px; }
-#acts button { flex: 1; padding: 12px 6px; font-size: 16px; font-weight: 700; }
+#presets button { flex: 1; padding: 7px 2px; font-size: 13px; font-weight: 600; }
+#presets button.on { border-color: var(--gold); color: var(--gold); }
+#acts button { flex: 1; padding: 7px 6px 6px; font-size: 18px; font-weight: 800; line-height: 1.2; }
+#acts small { display: block; font-size: 12px; font-weight: 400; opacity: .8; }
 #fold { background: #55302d; border-color: #7b413b; } #call { background: #28543f; border-color: #3b7a5b; }
 
 /* 记录与聊天 */
@@ -96,6 +117,10 @@ dialog h1 { font-size: 21px; margin-bottom: 4px; }
 dialog p { color: var(--dim); font-size: 14px; }
 dialog label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 dialog .row { margin-top: 18px; justify-content: flex-end; }
+.choices { display: grid; gap: 10px; margin-top: 16px; }
+.choices button { padding: 11px; font-weight: 700; white-space: normal; }
+.choices small { display: block; font-weight: 400; color: var(--dim); }
+.danger { background: #6b2c26; border-color: #97443b; } .choices .danger small { color: #f0c9c4; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 #toast { position: fixed; left: 50%; top: 58px; transform: translateX(-50%); background: var(--red); color: #fff; padding: 8px 16px; border-radius: 8px; z-index: 20; }
 
@@ -111,11 +136,15 @@ dialog .row { margin-top: 18px; justify-content: flex-end; }
   aside { top: 68px; }
   .kick { top: auto; bottom: 0; padding: 0 4px; line-height: 18px; }
   #felt { inset: 11% 9%; border-width: 8px; }
-  #board { gap: 4px; } #msg { max-width: 200px; font-size: 14px; } #pot { font-size: 15px; }
+  #board { gap: 4px; } #msg { max-width: 214px; font-size: 14px; } #lobby .row { flex-direction: column; } #lobby button { width: 150px; } #pot { font-size: 15px; }
   .seat { width: 80px; --cw: 32px; } .seat.me { width: 122px; --cw: 52px; }
   .hole .back { --cw: 26px; } .plate { padding: 3px 4px 4px; } .name { font-size: 12px; } .chips { font-size: 14px; }
   .last { font-size: 11px; }
-  #dock { padding-inline: 10px; } #sizing { gap: 5px; } #sizing button { padding: 5px 7px; } #sizing input[type=number] { width: 78px; }
+  #dock { padding-inline: 10px; } #presets { gap: 4px; } #presets button { font-size: 12px; }
+  .tag.d { width: 30px; height: 30px; border-width: 3px; font-size: 15px; line-height: 24px; }
+  .last .rank { display: inline-block; font-size: 12px; line-height: 17px; }
+  .rank { font-size: 12px; line-height: 21px; padding: 0 8px; } .seat.me .rank { font-size: 16px; line-height: 27px; }
+  #sizing input[type=number] { width: 78px; }
 }
 @media (max-height: 620px) { .seat.me { --cw: 44px; } #dock { min-height: 96px; padding-block: 6px; } }
 @media (prefers-reduced-motion: reduce) { .card.new { animation: none; } }
@@ -126,7 +155,7 @@ dialog .row { margin-top: 18px; justify-content: flex-end; }
   <header>
     <div id="info"></div>
     <button id="run" hidden></button>
-    <button id="cfg" hidden>设置</button>
+    <button id="end" hidden>终止</button>
     <button id="sit" hidden></button>
     <button id="leave" hidden>离开</button>
     <button id="mute"></button>
@@ -134,19 +163,21 @@ dialog .row { margin-top: 18px; justify-content: flex-end; }
   </header>
   <main id="stage">
     <div id="felt"></div>
-    <div id="center"><div id="pot"></div><div id="board"></div><div id="msg"></div></div>
+    <div id="center"><div id="pot"></div><div id="board"></div><div id="msg"></div>
+      <div id="lobby" hidden><p id="lobbyInfo"></p><div class="row"><button id="cfg">牌桌设置</button><button id="start" class="main">开始游戏</button></div></div>
+    </div>
     <div id="seats"></div>
     <button id="addBot" hidden>＋ 电脑</button>
   </main>
   <section id="dock">
     <div id="status"></div>
+    <div id="presets" class="row" hidden></div>
     <div id="sizing" class="row" hidden>
-      <button data-pot="0.5">½池</button><button data-pot="1">满池</button><button data-pot="max">全下</button>
       <input id="range" type="range" aria-label="加注额滑块">
       <input id="amount" type="number" inputmode="numeric" aria-label="加注额">
     </div>
     <div id="acts" class="row" hidden>
-      <button id="fold">弃牌</button><button id="call"></button><button id="raise" class="main"></button>
+      <button id="fold">Fold<small>弃牌</small></button><button id="call"></button><button id="raise" class="main"></button>
     </div>
     <div id="extra" class="row"><button id="show" hidden>亮出底牌</button><button id="rebuy" class="main" hidden></button></div>
   </section>
@@ -175,15 +206,24 @@ dialog .row { margin-top: 18px; justify-content: flex-end; }
 <dialog id="cfgDlg">
   <form id="cfgForm">
     <h1>牌桌设置</h1>
-    <p>只能在两局之间修改；初始筹码也是每次补充的数量。</p>
+    <p>完成设置后才能开始。初始筹码也是每次补充的数量。</p>
     <div class="two">
       <label>小盲<input name="sb" type="number" min="1" required></label>
       <label>大盲<input name="bb" type="number" min="1" required></label>
       <label>初始筹码<input name="stack" type="number" min="2" required></label>
       <label>思考时间（秒）<input name="seconds" type="number" min="10" max="300" required></label>
     </div>
-    <div class="row"><button type="button" id="cfgCancel">取消</button><button class="main">保存</button></div>
+    <div class="row"><button type="button" id="cfgCancel">取消</button><button class="main">完成设置</button></div>
   </form>
+</dialog>
+<dialog id="endDlg">
+  <h1>终止牌局</h1>
+  <p>立即结束，不等本局打完；这一局已下的筹码会退回。</p>
+  <div class="choices">
+    <button id="endBots">移除所有电脑<small>真人留在座位上，筹码保留</small></button>
+    <button id="endAll" class="danger">移除所有人<small>请离全部玩家和电脑，只留下你，重新设置牌桌</small></button>
+    <button id="endCancel">取消</button>
+  </div>
 </dialog>
 <div id="toast" role="alert" hidden></div>
 
@@ -200,6 +240,7 @@ let pass = localStorage.getItem('holdem-pass') || '';
 let muted = localStorage.getItem('holdem-muted') === '1';
 let logs = []; // 服务端只推送新增记录，在这里累积
 let S = null, source = null, watching = false, sizingKey = '', wasMyTurn = false, lastLog = 0;
+let seated = false, askedConfig = false;
 let seenCards = new Set(), seenHand = -1;
 
 // ---- 通信 ----
@@ -216,7 +257,7 @@ function connect() {
   };
   source.onerror = () => {
     $('info').textContent = '连接断开，正在重连…';
-    $('acts').hidden = $('sizing').hidden = true;
+    $('acts').hidden = $('sizing').hidden = $('presets').hidden = true;
     if (source.readyState === EventSource.CLOSED) setTimeout(connect, 2000);
   };
 }
@@ -281,17 +322,34 @@ function render() {
   const live = S.phase !== 'idle';
   if (S.handNo !== seenHand) { seenCards = new Set(); seenHand = S.handNo; }
 
+  // 被房主请离时说明原因，并重新显示入座窗口
+  if (seated && !me && token) { toast('你已被请离牌桌'); watching = false; }
+  seated = !!me;
+
   // 入座窗口
   if (!me && !watching && !$('joinDlg').open) $('joinDlg').showModal();
   $('joinInfo').textContent = `盲注 ${S.config.sb}/${S.config.bb} · 初始筹码 ${num(S.config.stack)} · 已有 ${S.players.length} 人`;
 
   // 顶栏
   $('info').innerHTML = `<b>盲注 ${S.config.sb}/${S.config.bb}</b>${S.handNo ? `第 ${S.handNo} 局` : ''}`;
-  $('run').hidden = $('cfg').hidden = !isHost;
-  $('run').textContent = S.running ? '暂停' : '开始';
+  $('run').hidden = !isHost || !(live || S.running);
+  $('run').textContent = S.running ? '暂停' : '继续';
   $('run').className = S.running ? '' : 'main';
+  $('end').hidden = !isHost || S.players.length < 2;
   $('addBot').hidden = !isHost || S.players.length >= 9;
-  $('cfg').disabled = live;
+
+  // 开始界面：先设置，再开始
+  const lobby = !live && !S.running;
+  $('lobby').hidden = !lobby;
+  $('cfg').hidden = $('start').hidden = !isHost;
+  $('cfg').className = S.configured ? '' : 'main';
+  $('start').className = S.configured ? 'main' : '';
+  $('start').disabled = !S.configured || readyCount() < 2;
+  $('start').textContent = S.handNo ? '继续游戏' : '开始游戏';
+  $('lobbyInfo').innerHTML = S.configured
+    ? `<b>盲注 ${num(S.config.sb)} / ${num(S.config.bb)}</b>初始筹码 ${num(S.config.stack)} · 思考 ${S.config.seconds} 秒`
+    : isHost ? '<b>先完成牌桌设置</b>设置好后才能开始' : '<b>房主正在设置牌桌</b>';
+  if (isHost && lobby && !S.configured && !askedConfig) openConfig();
   $('sit').hidden = !watching && !me;
   $('sit').textContent = !me ? '入座' : me.sitOut ? '回来' : '暂离';
   $('sit').className = !me || me.sitOut ? 'main' : '';
@@ -315,20 +373,23 @@ function render() {
     const a = Math.PI / 2 + ((i - base + n) % n) * 2 * Math.PI / n;
     const x = 50 + (narrow ? 38 : 40) * Math.cos(a), y = 48 + (narrow ? 36 : 34) * Math.sin(a);
     const w = S.result && S.result.winners.find((v) => v.id === p.id);
-    const cls = ['seat', p.id === S.me && 'me', p.id === S.turn && 'turn', w && 'won', live && (!p.inHand || p.folded) && 'out'].filter(Boolean).join(' ');
+    const cls = ['seat', p.id === S.me && 'me', x > 51 && 'right', p.id === S.turn && 'turn', w && 'won', live && (!p.inHand || p.folded) && 'out'].filter(Boolean).join(' ');
     let last = p.last;
-    if (S.result && S.result.hands[p.id]) last = S.result.hands[p.id];
+    const rank = S.result && S.result.hands[p.id] || (p.id === S.me && S.myHand);
     if (w) last = `+${num(w.amount)}`;
     if (p.id === S.turn) last = p.id === S.me ? '轮到你' : '思考中';
     if (p.leaving && !(p.bot && p.inHand && !p.folded)) last = '已离开'; else if (!p.connected) last = '掉线'; else if (p.sitOut && !p.inHand) last = '暂离';
     if (!last && !live) last = p.net === 0 ? '' : `盈亏 ${p.net > 0 ? '+' : ''}${num(p.net)}`;
     const hole = p.hole.map((c, k) => cardHtml(c, p.id + k + (c ? 'f' : 'b'), win && p.shown ? win : null)).join('');
+    const inPlate = narrow && rank && p.id !== S.me; // 小屏空间不够，别人的牌型写在名牌里
+    const tags = `<div class="tags">${p.button ? '<div class="tag d" title="庄家">庄</div>' : '<i></i>'}${p.blind ? `<div class="tag">${p.blind}</div>` : ''}</div>`;
     const timer = p.id === S.turn ? `<div class="time" style="animation-duration:${S.total}ms;animation-delay:${S.left - S.total}ms"></div>` : '';
     return `<div class="${cls}" style="left:${x}%;top:${y}%">
-      <div class="hole">${hole}${p.button ? '<div class="tag d" title="庄家">D</div>' : ''}${p.blind ? `<div class="tag">${p.blind}</div>` : ''}</div>
+      <div class="hole">${hole}${p.id === S.me ? '' : tags}</div>
       <div class="plate">${isHost && p.id !== S.me && !p.leaving ? `<button class="kick" data-kick="${p.id}" title="请离" aria-label="请离 ${esc(p.name)}">×</button>` : ''}
-        <div class="name">${p.id === S.host ? '<span title="房主">★</span> ' : ''}${p.bot ? '<span class="bot">电脑</span> ' : ''}${esc(p.name)}</div><div class="chips">${num(p.chips)}</div><div class="last">${esc(last)}</div>${timer}</div>
-      ${p.bet ? `<div class="bet">${num(p.bet)}</div>` : ''}
+        <div class="name">${p.id === S.host ? '<span title="房主">★</span> ' : ''}${p.bot ? '<span class="bot">电脑</span> ' : ''}${esc(p.name)}</div><div class="chips">${num(p.chips)}</div><div class="last">${inPlate ? `<span class="rank">${rank}</span>` : esc(last)}</div>${timer}</div>
+      ${p.id === S.me ? tags : ''}
+      <div class="pills">${rank && !inPlate ? `<div class="rank">${rank}</div>` : ''}${p.bet ? `<div class="bet">${num(p.bet)}</div>` : ''}</div>
     </div>`;
   }).join('');
 
@@ -344,17 +405,17 @@ function render() {
 function renderDock(me, isHost, live) {
   const L = S.legal;
   $('acts').hidden = !L;
-  $('sizing').hidden = !L || !L.canRaise;
+  $('sizing').hidden = $('presets').hidden = !L || !L.canRaise;
   let text = '';
   if (!me) text = '旁观中';
-  else if (L) text = S.myHand ? `当前牌型：${S.myHand}` : '';
+  else if (L) text = '';
   else if (me.chips === 0 && (!me.inHand || me.folded || S.wait === 'hand')) text = '筹码已输光';
-  else if (live && me.inHand && !me.folded && S.wait !== 'hand') text = S.myHand ? `当前牌型：${S.myHand}` : me.allIn ? '已全下，等待结果' : '等待其他玩家';
+  else if (live && me.inHand && !me.folded && S.wait !== 'hand') text = me.allIn ? '已全下，等待结果' : '等待其他玩家';
   else if (live && !me.inHand) text = me.sitOut ? '暂离中，点“回来”加入下一局' : '下一局开始时加入';
-  else if (live) text = '等待下一局';
+  else if (live) text = me.folded && S.wait !== 'hand' ? '已弃牌，等待本局结束' : '等待下一局';
   else if (me.sitOut) text = '暂离中，点“回来”加入下一局';
-  else if (S.players.filter((p) => p.connected && p.chips > 0 && !p.sitOut).length < 2) text = `${isHost ? '点左上角“＋ 电脑”补位，或' : ''}等待朋友加入，让他们用浏览器打开 ${S.urls.join(' 或 ') || location.origin}`;
-  else if (!S.running) text = isHost ? '人齐后点右上角“开始”' : '等待房主开始';
+  else if (readyCount() < 2) text = `${isHost ? '点左上角“＋ 电脑”补位，或' : ''}等待朋友加入，让他们用浏览器打开 ${S.urls.join(' 或 ') || location.origin}`;
+  else if (!S.running) text = isHost ? (S.configured ? '人齐后点“开始游戏”' : '') : '等待房主开始';
   $('status').textContent = text;
   $('status').hidden = !text;
   $('show').hidden = !(me && S.wait === 'hand' && me.inHand && !me.shown);
@@ -362,7 +423,7 @@ function renderDock(me, isHost, live) {
   $('rebuy').textContent = `补充 ${num(S.config.stack)} 筹码`;
   $('extra').hidden = $('show').hidden && $('rebuy').hidden;
   if (!L) return;
-  $('call').textContent = L.canCheck ? '过牌' : L.toCall === me.chips ? `全下 ${num(L.toCall)}` : `跟注 ${num(L.toCall)}`;
+  $('call').innerHTML = L.canCheck ? 'Check<small>过牌</small>' : `Call ${num(L.toCall)}<small>${L.toCall === me.chips ? '全下跟注' : '跟注'}</small>`;
   $('raise').hidden = !L.canRaise;
   // 仅在进入新的行动轮时重置加注额，避免聊天等刷新打断拖动
   if (sizingKey !== S.handNo + ':' + S.seq) {
@@ -372,13 +433,29 @@ function renderDock(me, isHost, live) {
     setAmount(L.minTo);
   }
 }
+const readyCount = () => S.players.filter((p) => p.connected && p.chips > 0 && !p.sitOut).length;
+
+// 常用下注额。1 Bet 是当前允许的最小下注/加注幅度，没人下注时就是一个大盲
+function presets() {
+  const L = S.legal, unit = L.minTo - S.currentBet, pool = S.pot + L.toCall;
+  return [
+    ['1 Bet', S.currentBet + unit], ['2 Bet', S.currentBet + 2 * unit], ['3 Bet', S.currentBet + 3 * unit],
+    ['½ Pool', S.currentBet + pool / 2], ['¾ Pool', S.currentBet + pool * 0.75], ['Pool', S.currentBet + pool], ['All in', L.maxTo],
+  ].map(([label, v]) => [label, Math.round(v)]);
+}
+function renderPresets(current) {
+  const L = S.legal;
+  $('presets').innerHTML = presets().map(([label, v]) =>
+    `<button data-to="${v}" title="${num(v)}" class="${v === current ? 'on' : ''}" ${v < L.minTo || v > L.maxTo ? 'disabled' : ''}>${label}</button>`).join('');
+}
 function setAmount(v, from) {
   const L = S.legal;
   if (!L) return;
   const c = Math.max(L.minTo, Math.min(L.maxTo, Math.round(v) || 0));
   $('range').value = c;
   if (from !== 'typing') $('amount').value = c;
-  $('raise').textContent = c === L.maxTo ? `全下 ${num(c)}` : `${S.currentBet ? '加注到' : '下注'} ${num(c)}`;
+  $('raise').innerHTML = `Bet ${num(c)}<small>${c === L.maxTo ? '全下' : S.currentBet ? '加注到' : '下注'}</small>`;
+  renderPresets(c);
 }
 
 function renderLog() {
@@ -401,13 +478,16 @@ $('raise').onclick = () => { setAmount(+$('amount').value); act('raise', +$('amo
 $('range').oninput = (e) => setAmount(+e.target.value);
 $('amount').oninput = (e) => setAmount(+e.target.value, 'typing');
 $('amount').onchange = (e) => setAmount(+e.target.value);
-$('sizing').onclick = (e) => {
-  const k = e.target.dataset.pot;
-  if (k) setAmount(k === 'max' ? S.legal.maxTo : S.currentBet + k * (S.pot + S.legal.toCall));
-};
+$('presets').onclick = (e) => { if (e.target.dataset.to) setAmount(+e.target.dataset.to); };
 $('show').onclick = () => send('show');
 $('rebuy').onclick = () => send('rebuy');
 $('run').onclick = () => send('run', { on: !S.running });
+$('start').onclick = () => send('run', { on: true });
+$('end').onclick = () => $('endDlg').showModal();
+$('endCancel').onclick = () => $('endDlg').close();
+const endTable = async (scope) => { askedConfig = false; if (await send('end', { scope })) $('endDlg').close(); };
+$('endBots').onclick = () => endTable('bots');
+$('endAll').onclick = () => endTable('all');
 $('addBot').onclick = () => send('addBot');
 $('sit').onclick = () => {
   const me = S.players.find((p) => p.id === S.me);
@@ -415,6 +495,7 @@ $('sit').onclick = () => {
 };
 $('leave').onclick = async () => {
   if (!confirm('离开后筹码不保留，确定离开吗？')) return;
+  seated = false;
   if (await send('leave')) { localStorage.removeItem(KEY); token = ''; watching = false; connect(); }
 };
 $('mute').onclick = () => { muted = !muted; localStorage.setItem('holdem-muted', muted ? '1' : '0'); render(); };
@@ -456,7 +537,12 @@ $('joinForm').onsubmit = async (e) => {
 };
 $('watch').onclick = () => { watching = true; $('joinDlg').close(); render(); };
 $('joinDlg').oncancel = () => { watching = true; };
-$('cfg').onclick = () => { for (const k in S.config) $('cfgForm').elements[k].value = S.config[k]; $('cfgDlg').showModal(); };
+function openConfig() {
+  askedConfig = true;
+  for (const k in S.config) $('cfgForm').elements[k].value = S.config[k];
+  if (!$('cfgDlg').open) $('cfgDlg').showModal();
+}
+$('cfg').onclick = openConfig;
 $('cfgCancel').onclick = () => $('cfgDlg').close();
 $('cfgForm').onsubmit = async (e) => {
   e.preventDefault();

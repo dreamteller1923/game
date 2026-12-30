@@ -6,6 +6,8 @@ import unittest
 
 import server
 
+CONFIG = {'sb': 10, 'bb': 20, 'stack': 2000, 'seconds': 30}
+
 
 class ServerTest(unittest.TestCase):
     def start(self, password=''):
@@ -59,6 +61,8 @@ class ServerTest(unittest.TestCase):
         rb, view = self.events(b)
         self.assertEqual([p['connected'] for p in view['players']], [True, True])
         self.assertEqual(self.api('run', token=b, on=True)[1], {'error': '只有房主可以操作'})
+        self.assertEqual(self.api('run', token=a, on=True)[1], {'error': '请先完成牌桌设置'})
+        self.assertEqual(self.api('config', token=a, config=CONFIG)[0], 200)
         self.assertEqual(self.api('run', token=a, on=True)[0], 200)
         with self.table.lock:
             self.table.tick()
@@ -91,6 +95,7 @@ class ServerTest(unittest.TestCase):
         token = t.handle({'type': 'join', 'name': '人'})['token']
         client = t.connect(token)
         t.handle({'type': 'addBot', 'token': token})
+        t.handle({'type': 'config', 'token': token, 'config': CONFIG})
         t.handle({'type': 'run', 'token': token, 'on': True})
         human, bot = t.game.players
 
@@ -112,6 +117,46 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((next_hand(), t.game.hand_no), ('idle', 1))
         t.connect(token)
         self.assertEqual((next_hand(), t.game.hand_no), ('preflop', 2))
+
+    def test_host_ends_table(self):
+        for scope, names, chips, configured in (('bots', ['房主', '朋友'], 1500, True), ('all', ['房主'], 2000, False)):
+            t = server.Table()
+            tokens = [t.handle({'type': 'join', 'name': n})['token'] for n in ('房主', '朋友')]
+            for token in tokens:
+                t.connect(token)
+            for _ in range(3):
+                t.handle({'type': 'addBot', 'token': tokens[0]})
+            t.handle({'type': 'config', 'token': tokens[0], 'config': CONFIG})
+            t.handle({'type': 'run', 'token': tokens[0], 'on': True})
+            g = t.game
+            for p in g.players:
+                p.chips = 1500
+            g.start_hand()
+            g.act(g.turn, 'raise', 100)
+            t.broadcast()
+            with self.assertRaises(server.GameError):
+                t.handle({'type': 'end', 'token': tokens[1], 'scope': scope})
+            t.handle({'type': 'end', 'token': tokens[0], 'scope': scope})
+            t.broadcast()
+            self.assertEqual([p.name for p in g.players], names)
+            self.assertEqual([p.chips for p in g.players], [chips] * len(names))      # 已下的注退回
+            self.assertEqual((g.phase, g.pot(), t.running, t.configured, len(t.brains)), ('idle', 0, False, configured, 0))
+            self.assertEqual(t.player(tokens[1]) is None, scope == 'all')
+            for _ in range(3):
+                t.tick()
+            self.assertEqual(g.phase, 'idle')
+
+    def test_end_after_showdown_keeps_winnings(self):
+        t = server.Table()
+        token = t.handle({'type': 'join', 'name': '房主'})['token']
+        t.connect(token)
+        t.handle({'type': 'addBot', 'token': token})
+        g = t.game
+        g.start_hand()
+        g.act(g.turn, 'fold')
+        chips = g.players[0].chips
+        t.handle({'type': 'end', 'token': token, 'scope': 'bots'})
+        self.assertEqual(g.players[0].chips, chips)
 
 
 if __name__ == '__main__':

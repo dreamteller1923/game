@@ -209,6 +209,14 @@ class Game:
         self.log(f'设置：盲注 {sb}/{bb}，筹码 {stack}，思考 {seconds} 秒')
 
     # ---- 牌局流程 ----
+    def abort(self):
+        """立即终止本局：未分出胜负时退回所有人已投入的筹码。"""
+        for p in self.players:
+            p.chips += p.total           # 已经比完牌的局 total 为 0
+        self.players = [p for p in self.players if not p.leaving]
+        self.reset_table()
+        self.seq += 1
+
     def eligible(self):
         return [p for p in self.players if p.chips > 0 and p.connected and not p.sit_out and not p.leaving]
 
@@ -435,7 +443,7 @@ class Game:
         """生成发给某位玩家的局面，不含其他人未亮出的底牌。"""
         me = self.get(pid)
         my_hand = None
-        if me and me.in_hand and not me.folded and len(self.board) >= 3:
+        if me and me.in_hand and len(self.board) >= 3:       # 弃牌后仍显示给自己看
             my_hand = HAND_NAMES[strength(me.hole + self.board) // 15 ** 5]
         return {
             'config': self.config, 'handNo': self.hand_no, 'phase': self.phase, 'wait': self.wait, 'turn': self.turn,
