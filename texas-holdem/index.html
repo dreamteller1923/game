@@ -84,7 +84,8 @@ header { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; padd
 /* 牌型与下注额悬浮在座位外侧，不影响座位本身的位置 */
 .pills { position: absolute; top: 100%; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 0; }
 .seat.me .pills { top: auto; bottom: 100%; flex-direction: column-reverse; }
-.bet { padding: 0 10px; border-radius: 11px; background: #0d1117d9; color: var(--gold); font-size: 13px; line-height: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bet small { font-size: 11px; font-weight: 400; color: var(--text); }
+.bet { white-space: nowrap; padding: 0 10px; border-radius: 11px; background: #0d1117d9; color: var(--gold); font-size: 13px; line-height: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .kick { position: absolute; right: 0; top: 0; padding: 0 6px; border: 0; background: none; color: var(--dim); line-height: 22px; }
 
 #addBot { position: absolute; left: 10px; top: 10px; padding: 5px 10px; font-size: 13px; }
@@ -94,6 +95,8 @@ header { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; padd
 #dock { border-top: 1px solid var(--line); padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); min-height: 112px; display: flex; flex-direction: column; justify-content: center; gap: 9px; }
 #dock > * { width: 100%; max-width: 680px; margin-inline: auto; }
 #status { text-align: center; color: var(--dim); }
+#mine { text-align: center; font-size: 14px; color: var(--dim); font-variant-numeric: tabular-nums; }
+#mine b { color: var(--text); font-size: 16px; margin: 0 14px 0 4px; } #mine b:last-child { margin-right: 0; }
 .row { display: flex; gap: 8px; align-items: center; justify-content: center; }
 #sizing input[type=range] { flex: 1; min-width: 60px; padding: 0; accent-color: var(--gold); }
 #sizing input[type=number] { width: 92px; flex: none; padding: 5px 8px; }
@@ -145,12 +148,16 @@ dialog .row { margin-top: 18px; justify-content: flex-end; }
   .seat { width: 80px; --cw: 32px; } .seat.me { width: 122px; --cw: 52px; }
   .hole .back { --cw: 26px; } .plate { padding: 3px 4px 4px; } .name { font-size: 12px; } .chips { font-size: 14px; }
   .last { font-size: 11px; }
-  #dock { padding-inline: 10px; } #presets { gap: 4px; } #presets button { font-size: 12px; }
+  #dock { padding: 6px 10px calc(7px + env(safe-area-inset-bottom)); gap: 6px; min-height: 100px; }
+  #mine { font-size: 12px; line-height: 17px; } #mine b { font-size: 14px; }
+  #presets button { padding: 5px 2px; } #acts button { padding: 4px 4px 5px; font-size: 17px; } #acts small { font-size: 11px; }
+  #center { top: 50%; } #pot { margin-bottom: 3px; min-height: 22px; }
+  .bet { line-height: 19px; padding: 0 8px; } .pills { padding: 2px 0; } #presets { gap: 4px; } #presets button { font-size: 12px; }
   .tag.d { width: 30px; height: 30px; border-width: 3px; font-size: 15px; line-height: 24px; }
   .last .rank { display: inline-block; font-size: 12px; line-height: 17px; }
   .rank { font-size: 12px; line-height: 21px; padding: 0 8px; } .seat.me .rank { font-size: 16px; line-height: 27px; }
   #advice { gap: 0 12px; padding: 4px 8px; } #advice b { font-size: 15px; } #advice span { font-size: 12px; }
-  #sizing input[type=number] { width: 78px; }
+  #sizing input[type=number] { width: 78px; padding-block: 2px; }
 }
 @media (max-height: 620px) { .seat.me { --cw: 44px; } #dock { min-height: 96px; padding-block: 6px; } }
 @media (prefers-reduced-motion: reduce) { .card.new { animation: none; } }
@@ -178,6 +185,7 @@ dialog .row { margin-top: 18px; justify-content: flex-end; }
   </main>
   <section id="dock">
     <div id="status"></div>
+    <div id="mine" hidden></div>
     <div id="advice" hidden></div>
     <div id="presets" class="row" hidden></div>
     <div id="sizing" class="row" hidden>
@@ -397,7 +405,7 @@ function render() {
       <div class="plate">${isHost && p.id !== S.me && !p.leaving ? `<button class="kick" data-kick="${p.id}" title="请离" aria-label="请离 ${esc(p.name)}">×</button>` : ''}
         <div class="name">${p.id === S.host ? '<span title="房主">★</span> ' : ''}${p.bot ? '<span class="bot">电脑</span> ' : ''}${esc(p.name)}</div><div class="chips">${num(p.chips)}</div><div class="last">${inPlate ? `<span class="rank">${rank}</span>` : esc(last)}</div>${timer}</div>
       ${p.id === S.me ? tags : ''}
-      <div class="pills">${rank && !inPlate ? `<div class="rank">${rank}</div>` : ''}${p.bet ? `<div class="bet">${num(p.bet)}</div>` : ''}</div>
+      <div class="pills">${rank && !inPlate ? `<div class="rank">${rank}</div>` : ''}${p.bet ? `<div class="bet"><small>已下</small> ${num(p.bet)}</div>` : ''}</div>
     </div>`;
   }).join('');
 
@@ -427,10 +435,8 @@ function renderAdvice() {
   const ev = (x) => (x >= 0 ? '+' : '−') + num(Math.abs(Math.round(x)));
   let html = `<div>胜率 <b>${pct(r.win)}</b></div>`;
   if (act) {
-    const pool = S.pot + S.legal.toCall;
-    const share = act === 'raise' ? (r.amount - S.currentBet) / pool : 0;
-    const label = { fold: 'Fold', check: 'Check', call: `Call ${num(S.legal.toCall)}`, raise: `Bet ${num(r.amount)}` }[act];
-    const size = act !== 'raise' ? '' : r.amount === S.legal.maxTo ? '（全下）' : `（底池的 ${pct(share)}）`;
+    const label = { fold: 'Fold', check: 'Check', call: `Call ${num(S.legal.toCall)}`, raise: `Bet ${num(r.amount - myBet())}` }[act];
+    const size = act !== 'raise' ? '' : r.amount === S.legal.maxTo ? '（全下）' : S.legal.toCall ? `（含跟注 ${num(S.legal.toCall)}）` : `（底池的 ${pct((r.amount - S.currentBet) / S.pot)}）`;
     const why = act === 'fold' ? `跟注至少需要 ${pct(r.odds)} 胜率`
       : act === 'call' ? `只需 ${pct(r.odds)} 胜率，期望 ${ev(r.value)}`
       : act === 'check' ? (r.win > r.fair ? '下注的期望不比过牌高' : `低于平均胜率 ${pct(r.fair)}，不宜下注`)
@@ -457,6 +463,9 @@ function renderDock(me, isHost, live) {
   else if (!S.running) text = isHost ? (S.configured ? '人齐后点“开始游戏”' : '') : '等待房主开始';
   $('status').textContent = text;
   $('status').hidden = !text;
+  // 自己已经下注的额度，与这次要下的金额分开显示
+  $('mine').hidden = !(me && live && me.inHand && !S.result);
+  if (me) $('mine').innerHTML = `本轮已下注<b>${num(me.bet)}</b>本局共投入<b>${num(me.total)}</b>`;
   $('show').hidden = !(me && S.wait === 'hand' && me.inHand && !me.shown);
   $('rebuy').hidden = !(me && me.chips === 0 && !(me.inHand && !me.folded && S.wait !== 'hand'));
   $('rebuy').textContent = `补充 ${num(S.config.stack)} 筹码`;
@@ -467,10 +476,10 @@ function renderDock(me, isHost, live) {
   // 仅在进入新的行动轮时重置加注额，避免聊天等刷新打断拖动
   if (sizingKey !== S.handNo + ':' + S.seq) {
     sizingKey = S.handNo + ':' + S.seq;
-    $('range').min = $('amount').min = L.minTo;
-    $('range').max = $('amount').max = L.maxTo;
+    $('range').min = $('amount').min = L.minTo - me.bet;
+    $('range').max = $('amount').max = L.maxTo - me.bet;
     const r = S.advice.on && S.advice.result;
-    setAmount(r && r.action === 'raise' ? r.amount : L.minTo); // 开启指导时直接填好建议的金额
+    setAmount((r && r.action === 'raise' ? r.amount : L.minTo) - me.bet); // 开启指导时直接填好建议的金额
   }
 }
 const readyCount = () => S.players.filter((p) => p.connected && p.chips > 0 && !p.sitOut).length;
@@ -485,16 +494,18 @@ function presets() {
 }
 function renderPresets(current) {
   const L = S.legal;
-  $('presets').innerHTML = presets().map(([label, v]) =>
-    `<button data-to="${v}" title="${num(v)}" class="${v === current ? 'on' : ''}" ${v < L.minTo || v > L.maxTo ? 'disabled' : ''}>${label}</button>`).join('');
+  $('presets').innerHTML = presets().map(([label, to]) => [label, to, to - myBet()]).map(([label, to, v]) =>
+    `<button data-add="${v}" title="${num(v)}" class="${v === current ? 'on' : ''}" ${to < L.minTo || to > L.maxTo ? 'disabled' : ''}>${label}</button>`).join('');
 }
+// 界面上的金额都是“这次拿出多少筹码”；服务端用的是本轮下注总额，相差已下的部分
+const myBet = () => S.players.find((p) => p.id === S.me).bet;
 function setAmount(v, from) {
   const L = S.legal;
   if (!L) return;
-  const c = Math.max(L.minTo, Math.min(L.maxTo, Math.round(v) || 0));
+  const c = Math.max(L.minTo - myBet(), Math.min(L.maxTo - myBet(), Math.round(v) || 0));
   $('range').value = c;
   if (from !== 'typing') $('amount').value = c;
-  $('raise').innerHTML = `Bet ${num(c)}<small>${c === L.maxTo ? '全下' : S.currentBet ? '加注到' : '下注'}</small>`;
+  $('raise').innerHTML = `Bet ${num(c)}<small>${c === L.maxTo - myBet() ? '全下' : S.currentBet ? '加注' : '下注'}${L.toCall ? `（含跟注 ${num(L.toCall)}）` : ''}</small>`;
   renderPresets(c);
 }
 
@@ -514,11 +525,11 @@ function renderLog() {
 const act = (action, amount) => send('act', { action, amount, seq: S.seq });
 $('fold').onclick = () => { if (!S.legal.canCheck || confirm('现在可以免费过牌，确定弃牌吗？')) act('fold'); };
 $('call').onclick = () => act(S.legal.canCheck ? 'check' : 'call');
-$('raise').onclick = () => { setAmount(+$('amount').value); act('raise', +$('amount').value); };
+$('raise').onclick = () => { setAmount(+$('amount').value); act('raise', +$('amount').value + myBet()); };
 $('range').oninput = (e) => setAmount(+e.target.value);
 $('amount').oninput = (e) => setAmount(+e.target.value, 'typing');
 $('amount').onchange = (e) => setAmount(+e.target.value);
-$('presets').onclick = (e) => { if (e.target.dataset.to) setAmount(+e.target.dataset.to); };
+$('presets').onclick = (e) => { if (e.target.dataset.add) setAmount(+e.target.dataset.add); };
 $('show').onclick = () => send('show');
 $('rebuy').onclick = () => send('rebuy');
 $('run').onclick = () => send('run', { on: !S.running });

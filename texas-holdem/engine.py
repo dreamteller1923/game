@@ -295,15 +295,15 @@ class Game:
             if rules['canCheck']:
                 raise GameError('无需跟注')
             n = self.put(p, rules['toCall'])
-            p.last = f'全下 {p.bet}' if p.all_in else f'跟注 {n}'
+            p.last = f"{'全下' if p.all_in else '跟注'} {n}"
         elif action == 'raise':
             if not rules['canRaise']:
                 raise GameError('现在不能加注')
             if type(amount) is not int or not rules['minTo'] <= amount <= rules['maxTo']:
-                raise GameError(f"加注额应在 {rules['minTo']}~{rules['maxTo']} 之间")
-            verb = '下注' if self.current_bet == 0 else '加注到'
+                raise GameError(f"下注额应在 {rules['minTo'] - p.bet}~{rules['maxTo'] - p.bet} 之间")
+            verb = '下注' if self.current_bet == 0 else '加注'
             size = amount - self.current_bet
-            self.put(p, amount - p.bet)
+            n = self.put(p, amount - p.bet)
             self.min_raise = max(self.min_raise, size)
             self.current_bet = amount
             self.raises += 1
@@ -311,7 +311,7 @@ class Game:
                 p.pf_raises += 1
             else:
                 p.aggression += 1
-            p.last = f"{'全下' if p.all_in else verb} {amount}"
+            p.last = f"{'全下' if p.all_in else verb} {n}"         # 显示这次拿出的筹码，不是加注后的总额
         else:
             raise GameError('未知操作')
         if faced:
@@ -454,7 +454,7 @@ class Game:
             'players': [{
                 'id': p.id, 'name': p.name, 'seat': p.seat, 'chips': p.chips, 'net': p.chips + p.total - p.buy_in,
                 'bot': p.bot, 'connected': p.connected, 'sitOut': p.sit_out, 'leaving': p.leaving,
-                'inHand': p.in_hand, 'folded': p.folded, 'allIn': p.all_in, 'bet': p.bet, 'last': p.last,
+                'inHand': p.in_hand, 'folded': p.folded, 'allIn': p.all_in, 'bet': p.bet, 'total': p.total, 'last': p.last,
                 'hole': (p.hole if p.shown or p is me else ['', '']) if p.in_hand else [], 'shown': p.shown,
                 'button': self.phase != 'idle' and p.seat == self.button,
                 'blind': 'SB' if p.id == self.sb_id else 'BB' if p.id == self.bb_id else '',
@@ -467,5 +467,5 @@ class Game:
         v['raises'] = self.raises
         for d in v['players']:
             p = self.get(d['id'])
-            d.update(total=p.total, entered=p.entered, pfRaises=p.pf_raises, aggression=p.aggression, faced=p.faced, folds=p.folds)
+            d.update(entered=p.entered, pfRaises=p.pf_raises, aggression=p.aggression, faced=p.faced, folds=p.folds)
         return v

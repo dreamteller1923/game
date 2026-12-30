@@ -66,6 +66,20 @@ class Rules(unittest.TestCase):
         g.act(p2.id, 'call')
         self.assertEqual((g.turn, g.legal(p0.id)['canRaise']), (p0.id, False))
 
+    def test_shows_chips_put_in_this_time(self):
+        g, p0, p1, p2 = setup([1000, 1000, 300])
+        g.start_hand()
+        g.act(p0.id, 'raise', 60)
+        self.assertEqual(p0.last, '加注 60')
+        g.act(p1.id, 'raise', 150)                       # 小盲已下 10，这次拿出 140
+        self.assertEqual((p1.last, p1.bet), ('加注 140', 150))
+        g.act(p2.id, 'call')
+        self.assertEqual(p2.last, '跟注 130')
+        g.act(p0.id, 'raise', 400)
+        g.act(p1.id, 'fold')
+        g.act(p2.id, 'call')
+        self.assertEqual(p2.last, '全下 150')
+
     def test_everyone_folds(self):
         g, p0, p1, p2 = setup([1000] * 3)
         g.start_hand()
