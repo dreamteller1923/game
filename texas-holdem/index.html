@@ -117,7 +117,7 @@ aside { grid-column: 2; grid-row: 2 / 4; border-left: 1px solid var(--line); dis
 #log p { margin-bottom: 3px; } #log .say { color: var(--text); } #log .say b { color: var(--gold); }
 aside form { display: flex; gap: 6px; padding: 10px; border-top: 1px solid var(--line); }
 aside form input { min-width: 0; }
-#chatBtn { display: none; }
+#chatBtn, #sideMask { display: none; }
 
 dialog { margin: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text); padding: 22px; width: min(370px, 92vw); }
 dialog::backdrop { background: #0b0d12b0; }
@@ -136,6 +136,7 @@ dialog .row { margin-top: 18px; justify-content: flex-end; }
   #app { grid-template-columns: minmax(0, 1fr); }
   aside { position: fixed; inset: 53px 0 0 auto; width: min(320px, 90vw); z-index: 10; display: none; }
   aside.open { display: flex; }
+  #sideMask.open { display: block; position: fixed; inset: 0; z-index: 9; background: #0b0d1266; } /* 点聊天以外的地方即关闭，且不会误触牌桌按钮 */
   #chatBtn { display: block; }
 }
 @media (max-width: 600px) {
@@ -197,6 +198,7 @@ dialog .row { margin-top: 18px; justify-content: flex-end; }
     </div>
     <div id="extra" class="row"><button id="show" hidden>亮出底牌</button><button id="rebuy" class="main" hidden></button></div>
   </section>
+  <div id="sideMask"></div>
   <aside id="side">
     <div id="log"></div>
     <form id="chat"><input id="say" maxlength="100" placeholder="说点什么" aria-label="聊天内容" autocomplete="off"><button>发送</button></form>
@@ -551,7 +553,14 @@ $('leave').onclick = async () => {
   if (await send('leave')) { localStorage.removeItem(KEY); token = ''; watching = false; connect(); }
 };
 $('mute').onclick = () => { muted = !muted; localStorage.setItem('holdem-muted', muted ? '1' : '0'); render(); };
-$('chatBtn').onclick = () => { $('side').classList.toggle('open'); $('chatBtn').textContent = '聊天'; $('log').scrollTop = 1e6; };
+function toggleChat(open) {
+  $('side').classList.toggle('open', open);
+  $('sideMask').classList.toggle('open', open);
+  $('chatBtn').textContent = '聊天';
+  if (open) $('log').scrollTop = 1e6; else $('say').blur(); // 收起手机键盘
+}
+$('chatBtn').onclick = () => toggleChat(true);
+$('sideMask').onclick = () => toggleChat(false);
 $('seats').onclick = (e) => {
   const id = e.target.dataset.kick;
   const p = id && S.players.find((v) => v.id === id);
