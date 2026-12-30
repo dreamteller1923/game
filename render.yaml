@@ -1,9 +1,11 @@
+# 大富翁的 Render 部署配置；德州扑克的在 texas-holdem/render.yaml
 services:
   - type: web
     name: huanyou-dafuweng
     runtime: python
     plan: free
     region: singapore
+    rootDir: dafuweng
     buildCommand: "true"
     startCommand: python server.py
     healthCheckPath: /health

@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>联机德州扑克</title>
+<style>
+:root {
+  --room: #161a22; --panel: #1f2530; --line: #333c4b; --felt: #22506b; --felt-deep: #1a3f56;
+  --text: #edf0f4; --dim: #9aa6b6; --gold: #f0b94a; --red: #d8503f; --green: #3f9b6c;
+  --card: #fbf8f0; --cw: 58px;
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { background: var(--room); color: var(--text); font: 15px/1.45 "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif; overflow: hidden; }
+button, input { font: inherit; color: inherit; }
+button { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 7px 13px; cursor: pointer; white-space: nowrap; }
+button:hover { border-color: var(--dim); }
+button:disabled { opacity: .4; cursor: default; }
+button.main { background: var(--gold); border-color: var(--gold); color: #231a05; font-weight: 700; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+input { background: #12161d; border: 1px solid var(--line); border-radius: 8px; padding: 8px 11px; width: 100%; font-size: 16px; }
+
+#app { display: grid; height: 100dvh; grid-template: auto 1fr auto / minmax(0, 1fr) 290px; }
+header { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+#info { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-variant-numeric: tabular-nums; }
+#info b { color: var(--text); margin-right: 10px; }
+
+/* 牌桌 */
+#stage { position: relative; min-height: 0; overflow: hidden; }
+#felt { position: absolute; inset: 15% 11%; border-radius: 999px; background: var(--felt); border: 12px solid #10131a; box-shadow: 0 0 0 2px var(--line), inset 0 0 0 5px var(--felt-deep); }
+#center { position: absolute; left: 50%; top: 47%; transform: translate(-50%, -50%); text-align: center; width: max-content; max-width: 90%; }
+#pot { font-size: 17px; font-weight: 700; margin-bottom: 8px; min-height: 25px; font-variant-numeric: tabular-nums; }
+#board { display: flex; gap: 6px; justify-content: center; }
+#msg { margin-top: 9px; min-height: 24px; max-width: 340px; margin-inline: auto; color: var(--gold); font-weight: 600; }
+.slot { width: var(--cw); height: calc(var(--cw) * 1.4); border-radius: 6px; border: 1.5px dashed #ffffff2b; }
+
+.card { width: var(--cw); height: calc(var(--cw) * 1.4); border-radius: calc(var(--cw) * .12); background: var(--card); box-shadow: 0 1px 4px #0007; position: relative; flex: none; font-weight: 700; line-height: 1; text-align: left; }
+.card i { position: absolute; left: 9%; top: 6%; font-style: normal; font-size: calc(var(--cw) * .46); letter-spacing: -.06em; }
+.card u { position: absolute; right: 8%; bottom: 6%; text-decoration: none; font-size: calc(var(--cw) * .6); font-family: "Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", sans-serif; }
+.card.s { color: #1b1f27; } .card.h { color: #cb2c2c; } .card.d { color: #1f68c4; } .card.c { color: #1e8148; }
+.card.back { background: repeating-linear-gradient(45deg, #a63c33 0 4px, #8f3029 4px 8px); border: 2px solid var(--card); }
+.card.win { outline: 3px solid var(--gold); }
+.card.lose { filter: brightness(.6); }
+.card.new { animation: deal .3s ease-out both; }
+@keyframes deal { from { transform: translateY(-26px) rotate(-7deg); opacity: 0; } }
+
+.seat { position: absolute; transform: translate(-50%, -50%); width: 122px; display: flex; flex-direction: column; align-items: center; --cw: 38px; }
+.seat.me { --cw: 60px; width: 140px; }
+.hole { position: relative; display: flex; gap: 3px; height: calc(var(--cw) * 1.4); margin-bottom: -9px; }
+.hole .back { --cw: 32px; align-self: flex-end; }
+.hole .back + .back { margin-left: -15px; }
+.seat.me .hole { margin-bottom: -5px; }
+.plate { position: relative; width: 100%; background: var(--panel); border: 2px solid var(--line); border-radius: 10px; padding: 4px 8px 5px; text-align: center; overflow: hidden; }
+.seat.turn .plate { border-color: var(--gold); }
+.seat.won .plate { border-color: var(--green); background: #21402f; }
+.seat.out .card { opacity: .3; } .seat.out .plate { color: var(--dim); }
+.name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chips { font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.last { font-size: 12px; color: var(--dim); min-height: 17px; line-height: 17px; white-space: nowrap; }
+.seat.turn .last { color: var(--gold); } .seat.won .last { color: #8fe0b2; }
+.time { position: absolute; left: 0; bottom: 0; height: 4px; width: 100%; background: var(--gold); transform-origin: left; animation: drain linear both; }
+@keyframes drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.tag { position: absolute; left: calc(100% + 4px); top: 4px; min-width: 23px; height: 23px; padding: 0 5px; border-radius: 12px; font-size: 11px; line-height: 23px; text-align: center; font-weight: 800; background: #56657b; }
+.tag.d { background: #fff; color: #111; left: auto; right: calc(100% + 4px); }
+.bet { margin-top: 4px; padding: 0 10px; border-radius: 11px; background: #0d1117d9; color: var(--gold); font-size: 13px; line-height: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.seat.me .bet { order: -1; margin: 0 0 5px; }
+.kick { position: absolute; right: 0; top: 0; padding: 0 6px; border: 0; background: none; color: var(--dim); line-height: 22px; }
+
+#addBot { position: absolute; left: 10px; top: 10px; padding: 5px 10px; font-size: 13px; }
+.bot { font-size: 11px; color: var(--gold); }
+
+/* 操作区 */
+#dock { border-top: 1px solid var(--line); padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); min-height: 112px; display: flex; flex-direction: column; justify-content: center; gap: 9px; }
+#dock > * { width: 100%; max-width: 680px; margin-inline: auto; }
+#status { text-align: center; color: var(--dim); }
+.row { display: flex; gap: 8px; align-items: center; justify-content: center; }
+#sizing input[type=range] { flex: 1; min-width: 60px; padding: 0; accent-color: var(--gold); }
+#sizing input[type=number] { width: 92px; flex: none; padding: 5px 8px; }
+#sizing button { padding: 5px 10px; font-size: 13px; }
+#acts button { flex: 1; padding: 12px 6px; font-size: 16px; font-weight: 700; }
+#fold { background: #55302d; border-color: #7b413b; } #call { background: #28543f; border-color: #3b7a5b; }
+
+/* 记录与聊天 */
+aside { grid-column: 2; grid-row: 2 / 4; border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--room); }
+#log { flex: 1; overflow-y: auto; padding: 12px 14px; font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
+#log p { margin-bottom: 3px; } #log .say { color: var(--text); } #log .say b { color: var(--gold); }
+aside form { display: flex; gap: 6px; padding: 10px; border-top: 1px solid var(--line); }
+aside form input { min-width: 0; }
+#chatBtn { display: none; }
+
+dialog { margin: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text); padding: 22px; width: min(370px, 92vw); }
+dialog::backdrop { background: #0b0d12b0; }
+dialog h1 { font-size: 21px; margin-bottom: 4px; }
+dialog p { color: var(--dim); font-size: 14px; }
+dialog label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
+dialog .row { margin-top: 18px; justify-content: flex-end; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+#toast { position: fixed; left: 50%; top: 58px; transform: translateX(-50%); background: var(--red); color: #fff; padding: 8px 16px; border-radius: 8px; z-index: 20; }
+
+@media (max-width: 860px) {
+  #app { grid-template-columns: minmax(0, 1fr); }
+  aside { position: fixed; inset: 53px 0 0 auto; width: min(320px, 90vw); z-index: 10; display: none; }
+  aside.open { display: flex; }
+  #chatBtn { display: block; }
+}
+@media (max-width: 600px) {
+  :root { --cw: 38px; }
+  header { padding: 5px 8px 7px; gap: 5px; flex-wrap: wrap; } header button { flex: 1; padding: 5px 4px; font-size: 13px; } #info { flex: 0 0 100%; font-size: 13px; }
+  aside { top: 68px; }
+  .kick { top: auto; bottom: 0; padding: 0 4px; line-height: 18px; }
+  #felt { inset: 11% 9%; border-width: 8px; }
+  #board { gap: 4px; } #msg { max-width: 200px; font-size: 14px; } #pot { font-size: 15px; }
+  .seat { width: 80px; --cw: 32px; } .seat.me { width: 122px; --cw: 52px; }
+  .hole .back { --cw: 26px; } .plate { padding: 3px 4px 4px; } .name { font-size: 12px; } .chips { font-size: 14px; }
+  .last { font-size: 11px; }
+  #dock { padding-inline: 10px; } #sizing { gap: 5px; } #sizing button { padding: 5px 7px; } #sizing input[type=number] { width: 78px; }
+}
+@media (max-height: 620px) { .seat.me { --cw: 44px; } #dock { min-height: 96px; padding-block: 6px; } }
+@media (prefers-reduced-motion: reduce) { .card.new { animation: none; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div id="info"></div>
+    <button id="run" hidden></button>
+    <button id="cfg" hidden>设置</button>
+    <button id="sit" hidden></button>
+    <button id="leave" hidden>离开</button>
+    <button id="mute"></button>
+    <button id="chatBtn">聊天</button>
+  </header>
+  <main id="stage">
+    <div id="felt"></div>
+    <div id="center"><div id="pot"></div><div id="board"></div><div id="msg"></div></div>
+    <div id="seats"></div>
+    <button id="addBot" hidden>＋ 电脑</button>
+  </main>
+  <section id="dock">
+    <div id="status"></div>
+    <div id="sizing" class="row" hidden>
+      <button data-pot="0.5">½池</button><button data-pot="1">满池</button><button data-pot="max">全下</button>
+      <input id="range" type="range" aria-label="加注额滑块">
+      <input id="amount" type="number" inputmode="numeric" aria-label="加注额">
+    </div>
+    <div id="acts" class="row" hidden>
+      <button id="fold">弃牌</button><button id="call"></button><button id="raise" class="main"></button>
+    </div>
+    <div id="extra" class="row"><button id="show" hidden>亮出底牌</button><button id="rebuy" class="main" hidden></button></div>
+  </section>
+  <aside id="side">
+    <div id="log"></div>
+    <form id="chat"><input id="say" maxlength="100" placeholder="说点什么" aria-label="聊天内容" autocomplete="off"><button>发送</button></form>
+  </aside>
+</div>
+
+<dialog id="passDlg">
+  <form id="passForm">
+    <h1>德州扑克</h1>
+    <p>这个房间需要密码，请向房主索取。</p>
+    <label>房间密码<input id="password" type="password" required autocomplete="current-password"></label>
+    <div class="row"><button class="main">进入房间</button></div>
+  </form>
+</dialog>
+<dialog id="joinDlg">
+  <form id="joinForm">
+    <h1>联机德州扑克</h1>
+    <p id="joinInfo"></p>
+    <label>昵称<input id="nick" maxlength="12" required autocomplete="off"></label>
+    <div class="row"><button type="button" id="watch">先旁观</button><button class="main">入座</button></div>
+  </form>
+</dialog>
+<dialog id="cfgDlg">
+  <form id="cfgForm">
+    <h1>牌桌设置</h1>
+    <p>只能在两局之间修改；初始筹码也是每次补充的数量。</p>
+    <div class="two">
+      <label>小盲<input name="sb" type="number" min="1" required></label>
+      <label>大盲<input name="bb" type="number" min="1" required></label>
+      <label>初始筹码<input name="stack" type="number" min="2" required></label>
+      <label>思考时间（秒）<input name="seconds" type="number" min="10" max="300" required></label>
+    </div>
+    <div class="row"><button type="button" id="cfgCancel">取消</button><button class="main">保存</button></div>
+  </form>
+</dialog>
+<div id="toast" role="alert" hidden></div>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const num = (n) => Number(n).toLocaleString('en-US');
+
+// 同一浏览器想开多个玩家时，用 http://地址/#2、#3 区分身份
+const KEY = 'holdem-token' + location.hash;
+let token = localStorage.getItem(KEY) || '';
+let pass = localStorage.getItem('holdem-pass') || '';
+let muted = localStorage.getItem('holdem-muted') === '1';
+let logs = []; // 服务端只推送新增记录，在这里累积
+let S = null, source = null, watching = false, sizingKey = '', wasMyTurn = false, lastLog = 0;
+let seenCards = new Set(), seenHand = -1;
+
+// ---- 通信 ----
+function connect() {
+  if (source) source.close();
+  source = new EventSource('/events?' + new URLSearchParams({ token, pass }));
+  source.onopen = () => { logs = []; lastLog = 0; };
+  source.onmessage = (e) => {
+    const data = JSON.parse(e.data);
+    if (data.locked) return lock();
+    S = data;
+    logs = logs.concat(S.logs).slice(-80);
+    render();
+  };
+  source.onerror = () => {
+    $('info').textContent = '连接断开，正在重连…';
+    $('acts').hidden = $('sizing').hidden = true;
+    if (source.readyState === EventSource.CLOSED) setTimeout(connect, 2000);
+  };
+}
+function lock() {
+  source.close();
+  $('joinDlg').close();
+  $('info').textContent = '等待输入房间密码';
+  if (!$('passDlg').open) $('passDlg').showModal();
+}
+// 免费云服务一段时间收不到请求就会休眠，在座时定期请求一次以保住牌局
+setInterval(() => { if (S && S.me && !document.hidden) fetch('/health').catch(() => {}); }, 4 * 60000);
+async function send(type, data = {}) {
+  try {
+    const r = await fetch('/api', { method: 'POST', body: JSON.stringify({ type, token, pass, ...data }) });
+    const j = await r.json();
+    if (j.error) { toast(j.error); return null; }
+    return j;
+  } catch { toast('发送失败，请检查网络'); return null; }
+}
+let toastTimer;
+function toast(t) {
+  (document.querySelector('dialog[open]') || document.body).append($('toast')); // 放进弹窗里，避免被遮罩盖住
+  $('toast').textContent = t;
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 2600);
+}
+
+// ---- 提示音 ----
+let audio;
+document.addEventListener('pointerdown', () => {
+  const A = window.AudioContext || window.webkitAudioContext;
+  if (!audio && A) audio = new A();
+  if (audio && audio.state === 'suspended') audio.resume();
+});
+function beep() {
+  if (muted || !audio) return;
+  [660, 880].forEach((f, i) => {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * 0.13;
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0.12, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    o.connect(g).connect(audio.destination);
+    o.start(t); o.stop(t + 0.2);
+  });
+}
+
+// ---- 渲染 ----
+function cardHtml(c, key, winCards) {
+  const fresh = !seenCards.has(key);
+  seenCards.add(key);
+  const n = fresh ? ' new' : '';
+  if (!c) return `<div class="card back${n}"></div>`;
+  const suit = { s: '♠', h: '♥', d: '♦', c: '♣' }[c[1]];
+  const mark = winCards ? (winCards.has(c) ? ' win' : ' lose') : '';
+  return `<div class="card ${c[1]}${n}${mark}"><i>${c[0] === 'T' ? '10' : c[0]}</i><u>${suit}\uFE0E</u></div>`;
+}
+
+function render() {
+  const me = S.players.find((p) => p.id === S.me);
+  const isHost = !!me && S.host === S.me;
+  const live = S.phase !== 'idle';
+  if (S.handNo !== seenHand) { seenCards = new Set(); seenHand = S.handNo; }
+
+  // 入座窗口
+  if (!me && !watching && !$('joinDlg').open) $('joinDlg').showModal();
+  $('joinInfo').textContent = `盲注 ${S.config.sb}/${S.config.bb} · 初始筹码 ${num(S.config.stack)} · 已有 ${S.players.length} 人`;
+
+  // 顶栏
+  $('info').innerHTML = `<b>盲注 ${S.config.sb}/${S.config.bb}</b>${S.handNo ? `第 ${S.handNo} 局` : ''}`;
+  $('run').hidden = $('cfg').hidden = !isHost;
+  $('run').textContent = S.running ? '暂停' : '开始';
+  $('run').className = S.running ? '' : 'main';
+  $('addBot').hidden = !isHost || S.players.length >= 9;
+  $('cfg').disabled = live;
+  $('sit').hidden = !watching && !me;
+  $('sit').textContent = !me ? '入座' : me.sitOut ? '回来' : '暂离';
+  $('sit').className = !me || me.sitOut ? 'main' : '';
+  $('leave').hidden = !me;
+  $('mute').textContent = muted ? '静音中' : '有声';
+
+  // 公共牌
+  const win = S.result && S.result.showdown ? new Set(S.result.winners.flatMap((w) => w.cards)) : null;
+  $('pot').textContent = live ? `底池 ${num(S.pot)}` : '';
+  let board = '';
+  for (let i = 0; i < 5; i++) board += S.board[i] ? cardHtml(S.board[i], 'b' + i, win) : '<div class="slot"></div>';
+  $('board').innerHTML = live ? board : '';
+  $('msg').textContent = S.result
+    ? S.result.winners.map((w) => `${w.name} 赢得 ${num(w.amount)}${w.hand ? '（' + w.hand + '）' : ''}`).join('，')
+    : S.runout ? '全下，发完剩余公共牌' : '';
+
+  // 座位：自己固定在正下方，其余按顺时针排列
+  const n = S.players.length, base = me ? S.players.indexOf(me) : 0;
+  const narrow = innerWidth <= 600;
+  $('seats').innerHTML = S.players.map((p, i) => {
+    const a = Math.PI / 2 + ((i - base + n) % n) * 2 * Math.PI / n;
+    const x = 50 + (narrow ? 38 : 40) * Math.cos(a), y = 48 + (narrow ? 36 : 34) * Math.sin(a);
+    const w = S.result && S.result.winners.find((v) => v.id === p.id);
+    const cls = ['seat', p.id === S.me && 'me', p.id === S.turn && 'turn', w && 'won', live && (!p.inHand || p.folded) && 'out'].filter(Boolean).join(' ');
+    let last = p.last;
+    if (S.result && S.result.hands[p.id]) last = S.result.hands[p.id];
+    if (w) last = `+${num(w.amount)}`;
+    if (p.id === S.turn) last = p.id === S.me ? '轮到你' : '思考中';
+    if (p.leaving && !(p.bot && p.inHand && !p.folded)) last = '已离开'; else if (!p.connected) last = '掉线'; else if (p.sitOut && !p.inHand) last = '暂离';
+    if (!last && !live) last = p.net === 0 ? '' : `盈亏 ${p.net > 0 ? '+' : ''}${num(p.net)}`;
+    const hole = p.hole.map((c, k) => cardHtml(c, p.id + k + (c ? 'f' : 'b'), win && p.shown ? win : null)).join('');
+    const timer = p.id === S.turn ? `<div class="time" style="animation-duration:${S.total}ms;animation-delay:${S.left - S.total}ms"></div>` : '';
+    return `<div class="${cls}" style="left:${x}%;top:${y}%">
+      <div class="hole">${hole}${p.button ? '<div class="tag d" title="庄家">D</div>' : ''}${p.blind ? `<div class="tag">${p.blind}</div>` : ''}</div>
+      <div class="plate">${isHost && p.id !== S.me && !p.leaving ? `<button class="kick" data-kick="${p.id}" title="请离" aria-label="请离 ${esc(p.name)}">×</button>` : ''}
+        <div class="name">${p.id === S.host ? '<span title="房主">★</span> ' : ''}${p.bot ? '<span class="bot">电脑</span> ' : ''}${esc(p.name)}</div><div class="chips">${num(p.chips)}</div><div class="last">${esc(last)}</div>${timer}</div>
+      ${p.bet ? `<div class="bet">${num(p.bet)}</div>` : ''}
+    </div>`;
+  }).join('');
+
+  renderDock(me, isHost, live);
+  renderLog();
+
+  const mine = S.turn !== null && S.turn === S.me;
+  if (mine && !wasMyTurn) { beep(); if (navigator.vibrate) navigator.vibrate(80); }
+  wasMyTurn = mine;
+  document.title = mine ? '● 轮到你了' : '联机德州扑克';
+}
+
+function renderDock(me, isHost, live) {
+  const L = S.legal;
+  $('acts').hidden = !L;
+  $('sizing').hidden = !L || !L.canRaise;
+  let text = '';
+  if (!me) text = '旁观中';
+  else if (L) text = S.myHand ? `当前牌型：${S.myHand}` : '';
+  else if (me.chips === 0 && (!me.inHand || me.folded || S.wait === 'hand')) text = '筹码已输光';
+  else if (live && me.inHand && !me.folded && S.wait !== 'hand') text = S.myHand ? `当前牌型：${S.myHand}` : me.allIn ? '已全下，等待结果' : '等待其他玩家';
+  else if (live && !me.inHand) text = me.sitOut ? '暂离中，点“回来”加入下一局' : '下一局开始时加入';
+  else if (live) text = '等待下一局';
+  else if (me.sitOut) text = '暂离中，点“回来”加入下一局';
+  else if (S.players.filter((p) => p.connected && p.chips > 0 && !p.sitOut).length < 2) text = `${isHost ? '点左上角“＋ 电脑”补位，或' : ''}等待朋友加入，让他们用浏览器打开 ${S.urls.join(' 或 ') || location.origin}`;
+  else if (!S.running) text = isHost ? '人齐后点右上角“开始”' : '等待房主开始';
+  $('status').textContent = text;
+  $('status').hidden = !text;
+  $('show').hidden = !(me && S.wait === 'hand' && me.inHand && !me.shown);
+  $('rebuy').hidden = !(me && me.chips === 0 && !(me.inHand && !me.folded && S.wait !== 'hand'));
+  $('rebuy').textContent = `补充 ${num(S.config.stack)} 筹码`;
+  $('extra').hidden = $('show').hidden && $('rebuy').hidden;
+  if (!L) return;
+  $('call').textContent = L.canCheck ? '过牌' : L.toCall === me.chips ? `全下 ${num(L.toCall)}` : `跟注 ${num(L.toCall)}`;
+  $('raise').hidden = !L.canRaise;
+  // 仅在进入新的行动轮时重置加注额，避免聊天等刷新打断拖动
+  if (sizingKey !== S.handNo + ':' + S.seq) {
+    sizingKey = S.handNo + ':' + S.seq;
+    $('range').min = $('amount').min = L.minTo;
+    $('range').max = $('amount').max = L.maxTo;
+    setAmount(L.minTo);
+  }
+}
+function setAmount(v, from) {
+  const L = S.legal;
+  if (!L) return;
+  const c = Math.max(L.minTo, Math.min(L.maxTo, Math.round(v) || 0));
+  $('range').value = c;
+  if (from !== 'typing') $('amount').value = c;
+  $('raise').textContent = c === L.maxTo ? `全下 ${num(c)}` : `${S.currentBet ? '加注到' : '下注'} ${num(c)}`;
+}
+
+function renderLog() {
+  const box = $('log');
+  const newest = logs.length ? logs[logs.length - 1].id : 0;
+  if (newest === lastLog) return;
+  const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  const chat = lastLog && logs.filter((l) => l.id > lastLog && l.from).pop();
+  if (chat && getComputedStyle($('side')).display === 'none') $('chatBtn').textContent = '聊天 ●';
+  lastLog = newest;
+  box.innerHTML = logs.map((l) => l.from ? `<p class="say"><b>${esc(l.from)}：</b>${esc(l.text)}</p>` : `<p>${esc(l.text)}</p>`).join('');
+  if (stick) box.scrollTop = box.scrollHeight;
+}
+
+// ---- 交互 ----
+const act = (action, amount) => send('act', { action, amount, seq: S.seq });
+$('fold').onclick = () => { if (!S.legal.canCheck || confirm('现在可以免费过牌，确定弃牌吗？')) act('fold'); };
+$('call').onclick = () => act(S.legal.canCheck ? 'check' : 'call');
+$('raise').onclick = () => { setAmount(+$('amount').value); act('raise', +$('amount').value); };
+$('range').oninput = (e) => setAmount(+e.target.value);
+$('amount').oninput = (e) => setAmount(+e.target.value, 'typing');
+$('amount').onchange = (e) => setAmount(+e.target.value);
+$('sizing').onclick = (e) => {
+  const k = e.target.dataset.pot;
+  if (k) setAmount(k === 'max' ? S.legal.maxTo : S.currentBet + k * (S.pot + S.legal.toCall));
+};
+$('show').onclick = () => send('show');
+$('rebuy').onclick = () => send('rebuy');
+$('run').onclick = () => send('run', { on: !S.running });
+$('addBot').onclick = () => send('addBot');
+$('sit').onclick = () => {
+  const me = S.players.find((p) => p.id === S.me);
+  if (!me) { watching = false; render(); } else send('sit', { out: !me.sitOut });
+};
+$('leave').onclick = async () => {
+  if (!confirm('离开后筹码不保留，确定离开吗？')) return;
+  if (await send('leave')) { localStorage.removeItem(KEY); token = ''; watching = false; connect(); }
+};
+$('mute').onclick = () => { muted = !muted; localStorage.setItem('holdem-muted', muted ? '1' : '0'); render(); };
+$('chatBtn').onclick = () => { $('side').classList.toggle('open'); $('chatBtn').textContent = '聊天'; $('log').scrollTop = 1e6; };
+$('seats').onclick = (e) => {
+  const id = e.target.dataset.kick;
+  const p = id && S.players.find((v) => v.id === id);
+  if (p && confirm(`确定请 ${p.name} 离开牌桌吗？`)) send('kick', { id });
+};
+$('chat').onsubmit = async (e) => {
+  e.preventDefault();
+  const text = $('say').value.trim();
+  if (!text) return;
+  if (!S.me) return toast('入座后才能聊天');
+  $('say').value = '';
+  if (!await send('chat', { text })) $('say').value = text;
+};
+$('passForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const r = await send('login', { password: $('password').value });
+  if (!r) return;
+  pass = r.pass;
+  localStorage.setItem('holdem-pass', pass);
+  $('password').value = '';
+  $('passDlg').close();
+  connect();
+};
+$('passDlg').onclose = () => { if (!pass) $('passDlg').showModal(); };
+$('joinForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const r = await send('join', { name: $('nick').value });
+  if (!r) return;
+  token = r.token;
+  localStorage.setItem(KEY, token);
+  localStorage.setItem('holdem-name', $('nick').value);
+  watching = true; // 在新连接返回前不再弹出入座窗口
+  $('joinDlg').close();
+  connect();
+};
+$('watch').onclick = () => { watching = true; $('joinDlg').close(); render(); };
+$('joinDlg').oncancel = () => { watching = true; };
+$('cfg').onclick = () => { for (const k in S.config) $('cfgForm').elements[k].value = S.config[k]; $('cfgDlg').showModal(); };
+$('cfgCancel').onclick = () => $('cfgDlg').close();
+$('cfgForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const config = Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, +v]));
+  if (await send('config', { config })) $('cfgDlg').close();
+};
+addEventListener('resize', () => S && render());
+$('nick').value = localStorage.getItem('holdem-name') || '';
+connect();
+</script>
+</body>
+</html>

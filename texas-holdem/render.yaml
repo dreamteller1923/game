@@ -1,0 +1,14 @@
+# Render 部署配置：在 Render 控制台选择 New > Blueprint 并关联本仓库，Blueprint Path 填 texas-holdem/render.yaml
+services:
+  - type: web
+    name: texas-holdem
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: texas-holdem
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: PASSWORD # 房间密码，首次创建时由 Render 提示填写
+        sync: false
