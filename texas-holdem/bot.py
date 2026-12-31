@@ -30,6 +30,7 @@ class Brain:
     def __init__(self, rnd=random):
         self.tilt = 0                # 输掉大底池后短暂上头：打得更松、更爱诈唬
         self.hand_no, self.bluffing = -1, False
+        self.bored = 0               # 连续几局没有入池；越久越手痒，避免一直弃牌
         self.switch(rnd, list(STYLES))
         for k, v in self.target.items():
             setattr(self, k, v)
@@ -165,6 +166,7 @@ def decide(view, brain, rnd=random, budget=1200):
     """返回 (操作, 加注到的金额或 None)。"""
     if brain.hand_no != view['handNo']:
         brain.hand_no, brain.bluffing = view['handNo'], False
+        brain.bored += 1             # 主动入池后清零
     rules = view['legal']
     me = next(p for p in view['players'] if p['id'] == view['me'])
     opponents = [p for p in view['players'] if p['inHand'] and not p['folded'] and p is not me]
@@ -173,13 +175,23 @@ def decide(view, brain, rnd=random, budget=1200):
     def order(p):                    # 离庄家越近越晚行动，庄家自己最后
         return (p['seat'] - button - 1) % MAX_SEATS
     prize = view.get('squidValue', 0)            # 赢下本局还能拿到鱿鱼，相当于底池更大
+    # 筹码领先时主动施压：纯数学上筹码多少不影响打法，但一直等好牌很无趣。领先一倍半起步，三倍封顶
+    whole = me['chips'] + me['bet']
+    others = [p['chips'] + p['bet'] for p in view['players'] if p is not me and p['inHand']]
+    lead = clamp((whole * len(others) / max(1, sum(others)) - 1.2) / 1.8, 0, 1)
     c = SimpleNamespace(
+        lead=lead,
         rules=rules, me=me, rnd=rnd, brain=brain, budget=budget, view=view, opponents=opponents,
         odds=rules['toCall'] / ((view['pot'] + rules['toCall']) or 1), bb=view['config']['bb'],
-        aggr=clamp(brain.aggr + brain.tilt * 0.15, 0, 1), bluff=brain.bluff * (1 + brain.tilt * 0.5),
+        aggr=clamp(brain.aggr + brain.tilt * 0.15 + lead * 0.25, 0, 1), bluff=brain.bluff * (1 + brain.tilt * 0.5 + lead * 0.6),
         prize=prize, eager=1 + min(0.6, prize / view['config']['bb'] / 20),
         behind=sum(not p['allIn'] and order(p) > order(me) for p in opponents))
-    return _preflop(c) if view['phase'] == 'preflop' else _postflop(c)
+    if view['phase'] != 'preflop':
+        return _postflop(c)
+    move = _preflop(c)
+    if move[0] in ('call', 'raise'):
+        brain.bored = 0
+    return move
 
 
 def _passive(c):
@@ -202,7 +214,7 @@ def _raise_to(c, target):
 def _preflop(c):
     rules, me, rand, brain, bb, odds = c.rules, c.me, c.rnd.random, c.brain, c.bb, c.odds
     q = percentile(me['hole'])
-    loose = brain.loose * (1 + brain.tilt * 0.35) * c.eager
+    loose = brain.loose * (1 + brain.tilt * 0.35) * c.eager * (1 + 0.35 * c.lead) * (1 + 0.08 * clamp(brain.bored - 2, 0, 8))
     seats = sum(p['inHand'] for p in c.view['players'])
     whole = me['chips'] + me['bet']
     stack = whole / bb
@@ -238,7 +250,7 @@ def _preflop(c):
     if raises == 1 and 0.1 < q < 0.4 and cost < 0.12 and rand() < 0.06 * c.bluff:
         return _raise_to(c, target)
     # 赔率越好跟得越宽，代价越大跟得越紧
-    call = (0.18 if raises == 1 else 0.07) * loose * clamp(0.33 / max(odds, 0.05), 0.5, 2) * (1.6 if seats <= 2 else 1) + brain.sticky
+    call = (0.18 if raises == 1 else 0.07) * loose * clamp(0.33 / max(odds, 0.05), 0.5, 2) * (1.6 if seats <= 2 else 1) + brain.sticky + 0.04 * c.lead
     if cost > 0.25:
         call = min(call, 0.12 * loose)
     if cost > 0.6:
@@ -254,7 +266,7 @@ def _postflop(c):
     fair = 1 / (n + 1)
 
     def above(x):                    # 把阈值按对手人数折算
-        return fair + (1 - fair) * x
+        return fair + (1 - fair) * (x - 0.1 * c.lead)
     draw = has_draw(me['hole'], view['board'])
 
     def bet():                       # 价值下注与诈唬使用同一套尺寸，不靠大小泄露牌力
@@ -294,7 +306,7 @@ def _postflop(c):
     brain.bluffing = False
     # 跟注要求胜率高于底池赔率；后面还要付钱时多留余地，听牌有隐含赔率则放宽
     odds = rules['toCall'] / (view['pot'] + c.prize + rules['toCall'])
-    need = odds + (0 if river else 0.03) + (0.04 if cost > 0.5 else 0) - brain.sticky - brain.tilt * 0.03
+    need = odds + (0 if river else 0.03) + (0.04 if cost > 0.5 else 0) - brain.sticky - brain.tilt * 0.03 - (0.05 * c.lead if cost < 0.35 else 0)
     if draw and cost < 0.3:
         need -= 0.06
     if e >= need:

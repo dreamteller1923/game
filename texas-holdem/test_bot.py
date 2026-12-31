@@ -82,6 +82,26 @@ class Bot(unittest.TestCase):
         self.assertTrue(0.15 < vpip < 0.5)
         self.assertTrue(0.1 < bluff < 0.45)
 
+    def test_big_stack_and_boredom(self):
+        """筹码领先或连续弃牌后，入池更多。"""
+        def entered(chips, bored):
+            rnd, count = random.Random(6), 0
+            brain = Brain(rnd)
+            brain.switch(rnd, ['稳健'])
+            for k, v in brain.target.items():
+                setattr(brain, k, v)
+            for _ in range(1200):
+                g = Game(make_deck=lambda: rnd.sample(DECK, 52))
+                players = [g.join(f'P{i}', True) for i in range(6)]
+                players[3].chips = chips                     # 第一局 P0 是庄家，P3 最先行动
+                g.start_hand()
+                brain.hand_no, brain.bored = -1, bored
+                count += decide(g.bot_view(g.turn), brain, rnd)[0] != 'fold'
+            return count / 1200
+        base = entered(2000, 0)
+        self.assertGreater(entered(6000, 0), base * 1.15)
+        self.assertGreater(entered(2000, 9), base * 1.25)
+
     def test_style_changes(self):
         rnd = random.Random(9)
 

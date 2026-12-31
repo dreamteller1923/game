@@ -331,7 +331,7 @@ dialog .check { display: flex; gap: 11px; align-items: center; margin-top: 16px;
       <li>筹码输光后可以补充一份初始筹码。</li>
       <li>其他人都弃牌时，赢家可以不亮牌，也可以点“亮出底牌”。</li>
       <li><b>戏剧化模式</b>（房主可开启）：平均五局里有一局更容易出大牌，不会提示是哪一局，对每个人机会均等。</li>
-      <li><b>鱿鱼模式</b>（房主可开启）：每轮的鱿鱼比参加人数少一只，独自赢下主池的人拿一只，可以拿多只。发完后，每个没有鱿鱼的人都要赔给每个有鱿鱼的人：对方有 1、2、3、4、5 只，分别赔 1、3、7、11、15 份，之后每多一只多赔 4 份。每份是初始筹码的 2%。</li>
+      <li><b>鱿鱼模式</b>（房主可开启）：每轮的鱿鱼比参加人数少一只，独自赢下主池的人拿一只，可以拿多只。发完后，每个没有鱿鱼的人都要赔给每个有鱿鱼的人：对方有 1、2、3、4、5 只，分别赔 1、3、7、11、15 份，之后每多一只多赔 4 份。每份是初始筹码的 3%；赔付的人筹码比初始多时，按他当时筹码的 3% 算。每次最多赔掉自己的一半筹码。</li>
     </ul>
   </div>
 </dialog>
@@ -450,7 +450,7 @@ function render() {
   $('joinInfo').textContent = `盲注 ${S.config.sb}/${S.config.bb} · 初始筹码 ${num(S.config.stack)} · 已有 ${S.players.length} 人`;
 
   // 顶栏
-  $('info').innerHTML = `<b>盲注 ${S.config.sb}/${S.config.bb}</b>${S.handNo ? `第 ${S.handNo} 局` : ''}${S.config.drama ? '<em>戏剧化</em>' : ''}${S.squid ? `<em title="每份罚金 ${num(S.squid.unit)}">🦑 剩 ${S.squid.left}/${S.squid.total}</em>` : ''}`;
+  $('info').innerHTML = `<b>盲注 ${S.config.sb}/${S.config.bb}</b>${S.handNo ? `第 ${S.handNo} 局` : ''}${S.config.drama ? '<em>戏剧化</em>' : ''}${S.squid ? `<em title="每份罚金 ${num(S.squid.unit)} 起">🦑 剩 ${S.squid.left}/${S.squid.total}</em>` : ''}`;
   $('run').hidden = !isHost || !(live || S.running);
   $('run').textContent = S.running ? '暂停' : '继续';
   $('run').className = S.running ? '' : 'main';
@@ -746,9 +746,9 @@ function openConfig() {
   if (!$('cfgDlg').open) $('cfgDlg').showModal();
 }
 $('cfg').onclick = openConfig;
-function squidHint() { // 与服务端 squid_unit 相同：初始筹码的 2%，取小盲的整数倍
-  const f = $('cfgForm').elements, raw = f.stack.value * 0.02, sb = +f.sb.value || 1;
-  $('squidHint').textContent = `，每份罚金 ${num(Math.max(1, Math.round(raw / sb) * sb || Math.round(raw)))}`;
+function squidHint() { // 与服务端 squid_unit 相同：初始筹码的 3%，取小盲的整数倍
+  const f = $('cfgForm').elements, raw = f.stack.value * 0.03, sb = +f.sb.value || 1;
+  $('squidHint').textContent = `，每份罚金 ${num(Math.max(1, Math.round(raw / sb) * sb || Math.round(raw)))} 起，筹码越多赔得越多`;
 }
 $('cfgForm').addEventListener('input', squidHint);
 $('cfgCancel').onclick = () => $('cfgDlg').close();
