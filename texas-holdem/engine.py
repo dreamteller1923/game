@@ -97,7 +97,7 @@ def evaluate(cards):
 
 
 # ---- 戏剧化模式 ----
-DRAMA_CHANCE = 1 / 3                         # 开启后每局有多大概率提高牌型；不告诉玩家是哪一局
+DRAMA_CHANCE = 1 / 5                         # 开启后每局有多大概率提高牌型；不告诉玩家是哪一局
 DRAMA_SCORE = [0, 0, 1, 3, 5, 6, 10, 20, 35, 50]     # 与 HAND_NAMES 对应
 
 

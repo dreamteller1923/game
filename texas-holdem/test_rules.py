@@ -134,7 +134,7 @@ class Rules(unittest.TestCase):
 
     def test_drama_only_in_random_hands(self):
         with mock.patch.object(engine, 'dramatic_deck', wraps=engine.dramatic_deck) as spy:
-            for drama, low, high in ((False, 0, 0), (True, 225, 375)):
+            for drama, low, high in ((False, 0, 0), (True, 120, 240)):
                 g, *_ = setup([1000, 1000])
                 g.config['drama'] = drama
                 for _ in range(900):
