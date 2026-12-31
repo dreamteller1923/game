@@ -1,6 +1,8 @@
 import json
 import random
+import re
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import engine
@@ -230,6 +232,15 @@ class Rules(unittest.TestCase):
         self.assertIsNone(g.view(a.id)['squid'])
         g.start_hand()
         self.assertEqual((g.bot_view(a.id)['squidValue'], g.squid), (0, None))
+
+    def test_rules_page_examples(self):
+        """规则说明里的例牌与引擎的牌型、排序一致。"""
+        page = (Path(__file__).parent / 'index.html').read_text(encoding='utf-8')
+        rows = re.findall(r"^  \['(\S+)', '.*?', '[\d.]+%', '([^']+)', \d\],$", page, re.M)
+        self.assertEqual([name for name, _ in rows], engine.HAND_NAMES[::-1])
+        hands = [evaluate(cards.split()) for _, cards in rows]
+        self.assertEqual([h['name'] for h in hands], [name for name, _ in rows])
+        self.assertEqual(hands, sorted(hands, key=lambda h: -h['value']))
 
     def test_everyone_folds(self):
         g, p0, p1, p2 = setup([1000] * 3)
