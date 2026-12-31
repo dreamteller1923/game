@@ -123,12 +123,6 @@ def squid_worth(count):
     return 2 ** count - 1 if count <= 3 else 7 + 4 * (count - 3)
 
 
-def squid_unit(config, chips=0):
-    """每份罚金：初始筹码的 3%；自己的筹码更多时按自己的 3%，让筹码多的人也输得疼。取小盲的整数倍。"""
-    raw = max(config['stack'], chips) * 0.03
-    return max(1, round(raw / config['sb']) * config['sb'] or round(raw))
-
-
 # ---- 牌局 ----
 class Player:
     def __init__(self, name, seat, stack, bot=False):
@@ -153,7 +147,7 @@ class Player:
 
 class Game:
     def __init__(self, config=None, make_deck=new_deck, log=lambda text: None):
-        self.config = {'sb': 10, 'bb': 20, 'stack': 2000, 'seconds': 30, 'drama': False, 'squid': False, **(config or {})}
+        self.config = {'sb': 10, 'bb': 20, 'stack': 2000, 'seconds': 30, 'drama': False, 'squid': False, 'fine': 60, **(config or {})}
         self.make_deck, self.log = make_deck, log
         self.players = []                # 按加入顺序
         self.hand_no = 0
@@ -235,17 +229,18 @@ class Game:
         bb = integer('bb', sb, 200000, '大盲')
         stack = integer('stack', bb * 2, 10000000, '初始筹码')
         seconds = integer('seconds', 10, 300, '思考时间')
+        fine = integer('fine', 1, 10000000, '每份罚金') if 'fine' in c else bb * 3
         if self.phase != 'idle':
             raise GameError('请先暂停，等本局结束后再改设置')
         drama = c.get('drama') is True
-        self.config = {'sb': sb, 'bb': bb, 'stack': stack, 'seconds': seconds, 'drama': drama, 'squid': c.get('squid') is True}
+        self.config = {'sb': sb, 'bb': bb, 'stack': stack, 'seconds': seconds, 'drama': drama, 'squid': c.get('squid') is True, 'fine': fine}
         if not self.config['squid']:
             self.squid = None
         if self.hand_no == 0:
             for p in self.players:
                 p.chips = p.buy_in = stack
         self.log(f'设置：盲注 {sb}/{bb}，筹码 {stack}，思考 {seconds} 秒' + ('，戏剧化模式' if drama else '')
-                 + (f'，鱿鱼模式（每份罚金 {squid_unit(self.config)} 起）' if self.config['squid'] else ''))
+                 + (f'，鱿鱼模式（每份罚金 {fine}）' if self.config['squid'] else ''))
 
     # ---- 牌局流程 ----
     def abort(self):
@@ -289,9 +284,9 @@ class Game:
                 if self.squid_left():
                     return
                 self.squid_settle()      # 有人离开后，剩下的鱿鱼已经发完
-        self.squid = {'unit': squid_unit(self.config), 'counts': {p.id: 0 for p in self.eligible()}, 'done': False}
+        self.squid = {'unit': self.config['fine'], 'counts': {p.id: 0 for p in self.eligible()}, 'done': False}
         if len(self.squid['counts']) >= 2:
-            self.log(f"新一轮鱿鱼：共 {self.squid_left()} 只，每份罚金 {self.squid['unit']} 起")
+            self.log(f"新一轮鱿鱼：共 {self.squid_left()} 只，每份罚金 {self.squid['unit']}")
 
     def squid_award(self, winners):
         """独自赢下主池的人拿一只鱿鱼，平分不算；发完就结算。"""
@@ -309,14 +304,14 @@ class Game:
         return out
 
     def squid_settle(self):
-        """每个没有鱿鱼的人，按各人的鱿鱼和自己的筹码量向他们赔付；最多赔掉一半筹码，按比例分。"""
+        """每个没有鱿鱼的人，按各人的鱿鱼向他们赔付；筹码不够时赔完为止，由收款的人按份数分。"""
         self.squid['done'] = True
-        counts = self.squid['counts']
+        counts, unit = self.squid['counts'], self.squid['unit']
         holders = [(self.get(pid), squid_worth(n)) for pid, n in counts.items() if n]
         shares, losers = sum(w for _, w in holders), []
         for p in [self.get(pid) for pid, n in counts.items() if not n]:
-            owed = shares * squid_unit(self.config, p.chips)
-            paid = min(p.chips // 2, owed)
+            owed = shares * unit
+            paid = min(p.chips, owed)
             p.chips -= paid
             rest, weight = paid, shares
             for h, w in holders:
@@ -324,7 +319,7 @@ class Game:
                 h.chips += n
                 rest, weight = rest - n, weight - w
             losers.append({'name': p.name, 'paid': paid})
-            self.log(f'鱿鱼结算：{p.name} 没有鱿鱼，赔付 {paid}' + ('（一半筹码封顶）' if paid < owed else ''))
+            self.log(f'鱿鱼结算：{p.name} 没有鱿鱼，赔付 {paid}' + ('（筹码不足）' if paid < owed else ''))
         return losers
 
     def squid_value(self, pid):
@@ -334,18 +329,12 @@ class Game:
             return 0
         counts, left, n = s['counts'], self.squid_left(), len(s['counts'])
         mine = counts[pid]
-
-        def unit(i):                                         # 某人现在每份要赔多少
-            p = self.get(i)
-            return squid_unit(self.config, p.chips + p.total) if p else 0
-        empty = sum(unit(i) for i, c in counts.items() if i != pid and c == 0)
+        empty = sum(c == 0 for i, c in counts.items() if i != pid)
         stay = (1 - 1 / n) ** (left - 1)                     # 现在没有鱿鱼的人到最后仍没有的概率
         gain = (squid_worth(mine + 1) - squid_worth(mine)) * empty * stay                      # 多收的罚金
         if mine == 0:                                        # 免掉的罚金；没发完的每只约按 1.5 份计
-            me = self.get(pid)
-            owed = unit(pid) * (sum(map(squid_worth, counts.values())) + (left - 1) * 1.5 + 1)
-            gain += stay * min(owed, (me.chips + me.total) / 2)
-        return round(gain)
+            gain += stay * (sum(map(squid_worth, counts.values())) + (left - 1) * 1.5 + 1)
+        return round(gain * s['unit'])
 
     def start_hand(self):
         if self.phase == 'idle' and len(self.eligible()) >= 2:

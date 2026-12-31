@@ -169,9 +169,6 @@ class Rules(unittest.TestCase):
 
     def test_squid_scale(self):
         self.assertEqual([engine.squid_worth(k) for k in range(6)], [0, 1, 3, 7, 11, 15])
-        unit = lambda sb, stack: engine.squid_unit({'sb': sb, 'stack': stack})
-        self.assertEqual([unit(10, 2000), unit(25, 5000), unit(500, 2000), unit(1, 4)], [60, 150, 60, 1])
-        self.assertEqual(engine.squid_unit({'sb': 10, 'stack': 2000}, 8000), 240)     # 筹码多的人按自己的筹码赔
 
     def test_squid_round(self):
         g, (a, b, c, d) = self.squid_game(4)
@@ -203,7 +200,7 @@ class Rules(unittest.TestCase):
         c.chips = 101
         d.chips = 0
         g.squid_settle()
-        self.assertEqual([a.chips, b.chips, c.chips, d.chips], [2037, 2013, 51, 0])             # 最多赔一半
+        self.assertEqual([a.chips, b.chips, c.chips, d.chips], [2075, 2026, 0, 0])
 
     def test_squid_leaver_and_split_pot(self):
         g, (a, b, c) = self.squid_game(3)
@@ -222,6 +219,18 @@ class Rules(unittest.TestCase):
             g.advance()
         self.assertEqual(len(g.result['winners']), 2)
         self.assertEqual((g.result['squid'], g.squid_left()), ({'winner': None, 'settle': None}, 1))
+
+    def test_squid_fine_is_fixed(self):
+        g, (a, b) = self.squid_game(2)
+        base = {'sb': 10, 'bb': 20, 'stack': 2000, 'seconds': 30, 'squid': True}
+        g.set_config(base)
+        self.assertEqual(g.config['fine'], 60)
+        for bad in (0, -5, 'x', 1.5, None):
+            self.assertRaises(GameError, g.set_config, {**base, 'fine': bad})
+        g.set_config({**base, 'fine': 150})
+        b.chips = 50000                                  # 筹码再多，罚金也不变
+        self.win(g, a)
+        self.assertEqual(g.result['squid']['settle'], [{'name': 'P1', 'paid': 150}])
 
     def test_squid_off_and_value(self):
         g, (a, b, c) = self.squid_game(3)
