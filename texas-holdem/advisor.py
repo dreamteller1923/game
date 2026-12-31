@@ -64,6 +64,7 @@ def _share(mine, values):
 def _bet_value(samples, to, view, me, opponents):
     """加注到 to 的期望收益。"""
     pot, paid = view['pot'], to - me['bet']
+    prize = view.get('squidValue', 0)          # 独赢才拿得到鱿鱼
     active = sum(not p['allIn'] for p in opponents)
     # 所有人都弃牌的概率恰为 下注/(底池+下注)，平摊到每名对手
     threshold = (paid / (pot + paid)) ** (1 / active)
@@ -81,10 +82,11 @@ def _bet_value(samples, to, view, me, opponents):
             level = max(level, p['bet'] + cost)
             values.append(v)
         if not values:
-            total += pot
+            total += pot + prize
             continue
         risk = paid - max(0, to - level)       # 没人跟的部分会退回
-        total += _share(mine, values) * (pot + risk + added) - risk
+        share = _share(mine, values)
+        total += share * (pot + risk + added) + (prize if share == 1 else 0) - risk
     return total / len(samples)
 
 
@@ -106,13 +108,15 @@ def advise(view):
     # 自己筹码不够时，只能赢得与自己投入相当的那部分
     reach = me['total'] + call
     final = sum(min(p['total'], reach) for p in view['players'] if p is not me) + reach
+    prize = view.get('squidValue', 0)          # 鱿鱼模式下，赢这局另外值多少筹码
+    final += prize
     passive = win * final - call
     out['odds'] = call / final if call else 0
     if rules['canCheck']:
         action, value = 'check', passive
     else:
         action, value = ('call', passive) if passive >= 0 else ('fold', 0)
-    out.update(action=action, value=value, passive=passive)
+    out.update(action=action, value=value, passive=passive, squid=prize)
 
     # 只在胜率高于平均水平时建议主动下注，不建议诈唬
     if rules['canRaise'] and win > fair:

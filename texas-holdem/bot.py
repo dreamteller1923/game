@@ -172,10 +172,12 @@ def decide(view, brain, rnd=random, budget=1200):
 
     def order(p):                    # 离庄家越近越晚行动，庄家自己最后
         return (p['seat'] - button - 1) % MAX_SEATS
+    prize = view.get('squidValue', 0)            # 赢下本局还能拿到鱿鱼，相当于底池更大
     c = SimpleNamespace(
         rules=rules, me=me, rnd=rnd, brain=brain, budget=budget, view=view, opponents=opponents,
         odds=rules['toCall'] / ((view['pot'] + rules['toCall']) or 1), bb=view['config']['bb'],
         aggr=clamp(brain.aggr + brain.tilt * 0.15, 0, 1), bluff=brain.bluff * (1 + brain.tilt * 0.5),
+        prize=prize, eager=1 + min(0.6, prize / view['config']['bb'] / 20),
         behind=sum(not p['allIn'] and order(p) > order(me) for p in opponents))
     return _preflop(c) if view['phase'] == 'preflop' else _postflop(c)
 
@@ -200,7 +202,7 @@ def _raise_to(c, target):
 def _preflop(c):
     rules, me, rand, brain, bb, odds = c.rules, c.me, c.rnd.random, c.brain, c.bb, c.odds
     q = percentile(me['hole'])
-    loose = brain.loose * (1 + brain.tilt * 0.35)
+    loose = brain.loose * (1 + brain.tilt * 0.35) * c.eager
     seats = sum(p['inHand'] for p in c.view['players'])
     whole = me['chips'] + me['bet']
     stack = whole / bb
@@ -291,7 +293,8 @@ def _postflop(c):
         return bet()
     brain.bluffing = False
     # 跟注要求胜率高于底池赔率；后面还要付钱时多留余地，听牌有隐含赔率则放宽
-    need = c.odds + (0 if river else 0.03) + (0.04 if cost > 0.5 else 0) - brain.sticky - brain.tilt * 0.03
+    odds = rules['toCall'] / (view['pot'] + c.prize + rules['toCall'])
+    need = odds + (0 if river else 0.03) + (0.04 if cost > 0.5 else 0) - brain.sticky - brain.tilt * 0.03
     if draw and cost < 0.3:
         need -= 0.06
     if e >= need:

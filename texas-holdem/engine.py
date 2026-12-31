@@ -117,6 +117,18 @@ def dramatic_deck(make_deck, n):
     return max((make_deck() for _ in range(max(5, 13 - n))), key=lambda deck: drama_score(deck, n))
 
 
+# ---- 鱿鱼模式 ----
+def squid_worth(count):
+    """拿到 count 只鱿鱼共值几份罚金：第一只 1 份，第二只 2 份，第三只起每只 4 份。"""
+    return 2 ** count - 1 if count <= 3 else 7 + 4 * (count - 3)
+
+
+def squid_unit(config):
+    """每份罚金：初始筹码的 2%，取小盲的整数倍。六人桌每个没拿到的人通常赔 10%~20%，最多 30%。"""
+    raw = config['stack'] * 0.02
+    return max(1, round(raw / config['sb']) * config['sb'] or round(raw))
+
+
 # ---- 牌局 ----
 class Player:
     def __init__(self, name, seat, stack, bot=False):
@@ -141,11 +153,12 @@ class Player:
 
 class Game:
     def __init__(self, config=None, make_deck=new_deck, log=lambda text: None):
-        self.config = {'sb': 10, 'bb': 20, 'stack': 2000, 'seconds': 30, 'drama': False, **(config or {})}
+        self.config = {'sb': 10, 'bb': 20, 'stack': 2000, 'seconds': 30, 'drama': False, 'squid': False, **(config or {})}
         self.make_deck, self.log = make_deck, log
         self.players = []                # 按加入顺序
         self.hand_no = 0
         self.button = -1
+        self.squid = None                # 本轮鱿鱼：{'unit', 'counts': {玩家 id: 只数}, 'done'}
         self.seq = 0                     # 每次轮到新玩家或进入新等待阶段时递增，供计时器判断
         self.reset_table()
 
@@ -225,11 +238,14 @@ class Game:
         if self.phase != 'idle':
             raise GameError('请先暂停，等本局结束后再改设置')
         drama = c.get('drama') is True
-        self.config = {'sb': sb, 'bb': bb, 'stack': stack, 'seconds': seconds, 'drama': drama}
+        self.config = {'sb': sb, 'bb': bb, 'stack': stack, 'seconds': seconds, 'drama': drama, 'squid': c.get('squid') is True}
+        if not self.config['squid']:
+            self.squid = None
         if self.hand_no == 0:
             for p in self.players:
                 p.chips = p.buy_in = stack
-        self.log(f'设置：盲注 {sb}/{bb}，筹码 {stack}，思考 {seconds} 秒' + ('，戏剧化模式' if drama else ''))
+        self.log(f'设置：盲注 {sb}/{bb}，筹码 {stack}，思考 {seconds} 秒' + ('，戏剧化模式' if drama else '')
+                 + (f'，鱿鱼模式（每份罚金 {squid_unit(self.config)}）' if self.config['squid'] else ''))
 
     # ---- 牌局流程 ----
     def abort(self):
@@ -252,7 +268,81 @@ class Game:
     def pot(self):
         return sum(p.total for p in self.players)
 
+    # ---- 鱿鱼 ----
+    def squid_left(self):
+        """还没发出的鱿鱼。总数比参加人数少一只，所以至少有一人拿不到。"""
+        counts = self.squid['counts']
+        return max(0, len(counts) - 1 - sum(counts.values()))
+
+    def squid_prune(self):
+        """离开的人退出本轮，他的鱿鱼作废。"""
+        here = {p.id for p in self.players if not p.leaving}
+        self.squid['counts'] = {pid: n for pid, n in self.squid['counts'].items() if pid in here}
+
+    def squid_prepare(self):
+        """发牌前调用：需要时开始新一轮。中途入座的人从下一轮开始参加。"""
+        if not self.config['squid']:
+            return
+        if self.squid and not self.squid['done']:
+            self.squid_prune()
+            if len(self.squid['counts']) >= 2:
+                if self.squid_left():
+                    return
+                self.squid_settle()      # 有人离开后，剩下的鱿鱼已经发完
+        self.squid = {'unit': squid_unit(self.config), 'counts': {p.id: 0 for p in self.eligible()}, 'done': False}
+        if len(self.squid['counts']) >= 2:
+            self.log(f"新一轮鱿鱼：共 {self.squid_left()} 只，每份罚金 {self.squid['unit']}")
+
+    def squid_award(self, winners):
+        """独自赢下主池的人拿一只鱿鱼，平分不算；发完就结算。"""
+        if not self.squid or self.squid['done']:
+            return None
+        self.squid_prune()
+        counts, out = self.squid['counts'], {'winner': None, 'settle': None}
+        if self.squid_left() and len(winners) == 1 and winners[0].id in counts:
+            p = winners[0]
+            counts[p.id] += 1
+            out['winner'] = p.name
+            self.log(f'{p.name} 拿到一只鱿鱼（共 {counts[p.id]} 只），还剩 {self.squid_left()} 只')
+        if len(counts) >= 2 and not self.squid_left():
+            out['settle'] = self.squid_settle()
+        return out
+
+    def squid_settle(self):
+        """每个没有鱿鱼的人，按各人的鱿鱼向他们赔付；筹码不够时赔完为止，按比例分。"""
+        self.squid['done'] = True
+        counts, unit = self.squid['counts'], self.squid['unit']
+        holders = [(self.get(pid), squid_worth(n)) for pid, n in counts.items() if n]
+        shares, losers = sum(w for _, w in holders), []
+        for p in [self.get(pid) for pid, n in counts.items() if not n]:
+            paid = min(p.chips, shares * unit)
+            p.chips -= paid
+            rest, weight = paid, shares
+            for h, w in holders:
+                n = rest * w // weight
+                h.chips += n
+                rest, weight = rest - n, weight - w
+            losers.append({'name': p.name, 'paid': paid})
+            self.log(f'鱿鱼结算：{p.name} 没有鱿鱼，赔付 {paid}' + ('（筹码不足）' if paid < shares * unit else ''))
+        return losers
+
+    def squid_value(self, pid):
+        """估算赢下本局拿到鱿鱼值多少筹码，供电脑和数学指导使用；只用公开信息。"""
+        s = self.squid
+        if not s or s['done'] or pid not in s['counts'] or not self.squid_left():
+            return 0
+        counts, left, n = s['counts'], self.squid_left(), len(s['counts'])
+        mine = counts[pid]
+        empty = sum(c == 0 for i, c in counts.items() if i != pid)
+        stay = (1 - 1 / n) ** (left - 1)                     # 现在没有鱿鱼的人到最后仍没有的概率
+        gain = (squid_worth(mine + 1) - squid_worth(mine)) * empty * stay                      # 多收的罚金
+        if mine == 0:                                        # 免掉的罚金；没发完的每只约按 1.5 份计
+            gain += stay * (sum(map(squid_worth, counts.values())) + (left - 1) * 1.5 + 1)
+        return round(gain * s['unit'])
+
     def start_hand(self):
+        if self.phase == 'idle' and len(self.eligible()) >= 2:
+            self.squid_prepare()
         players = self.eligible()
         if self.phase != 'idle' or len(players) < 2:
             return False
@@ -434,11 +524,12 @@ class Game:
                 p.shown = True
                 hands[p.id] = evaluate(p.hole + self.board)
                 self.log_hand(p)
-        won = {}
+        won, main = {}, None
         for amount, winners in pots:
             if showdown:
                 top = max(hands[p.id]['value'] for p in winners)
                 winners = [p for p in winners if hands[p.id]['value'] == top]
+            main = main or winners
             share, odd = divmod(amount, len(winners))
             for i, p in enumerate(self.after(self.button, winners)):     # 零头从庄家左手边开始分
                 n = share + (i < odd)
@@ -449,7 +540,8 @@ class Game:
             h, p = hands.get(pid), self.get(pid)
             self.log(f"{p.name} 赢得 {amount}" + (f"（{h['name']}）" if h else ''))
             winners.append({'id': pid, 'name': p.name, 'amount': amount, 'hand': h['name'] if h else None, 'cards': h['cards'] if h else []})
-        self.result = {'showdown': showdown, 'pot': self.pot(), 'winners': winners, 'hands': {pid: h['name'] for pid, h in hands.items()}}
+        self.result = {'showdown': showdown, 'pot': self.pot(), 'winners': winners, 'hands': {pid: h['name'] for pid, h in hands.items()},
+                       'squid': self.squid_award(main)}
         for p in self.players:
             p.bet = p.total = 0
         self.wait = 'hand'
@@ -485,11 +577,13 @@ class Game:
             'board': self.board, 'pot': self.result['pot'] if self.result else self.pot(), 'currentBet': self.current_bet,
             'result': self.result, 'runout': self.runout, 'me': me.id if me else None, 'legal': self.legal(pid) if me else None,
             'myHand': my_hand,
+            'squid': self.squid and {'unit': self.squid['unit'], 'left': self.squid_left(), 'total': len(self.squid['counts']) - 1},
             'players': [{
                 'id': p.id, 'name': p.name, 'seat': p.seat, 'chips': p.chips, 'net': p.chips + p.total - p.buy_in,
                 'bot': p.bot, 'connected': p.connected, 'sitOut': p.sit_out, 'leaving': p.leaving,
                 'inHand': p.in_hand, 'folded': p.folded, 'allIn': p.all_in, 'bet': p.bet, 'total': p.total, 'last': p.last,
                 'hole': (p.hole if p.shown or p is me else ['', '']) if p.in_hand else [], 'shown': p.shown,
+                'squids': self.squid['counts'].get(p.id) if self.squid else None,      # None 表示没有参加本轮
                 'button': self.phase != 'idle' and p.seat == self.button,
                 'blind': 'SB' if p.id == self.sb_id else 'BB' if p.id == self.bb_id else '',
             } for p in sorted(self.players, key=lambda p: p.seat)],
@@ -499,6 +593,7 @@ class Game:
         """给电脑玩家的局面：与真人看到的相同，另附从公开行动统计出的数据。"""
         v = self.view(pid)
         v['raises'] = self.raises
+        v['squidValue'] = self.squid_value(pid)
         for d in v['players']:
             p = self.get(d['id'])
             d.update(entered=p.entered, pfRaises=p.pf_raises, aggression=p.aggression, faced=p.faced, folds=p.folds)

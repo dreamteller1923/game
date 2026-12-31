@@ -127,6 +127,8 @@ class Table:
             self.total = DELAY['runout' if g.runout else 'street']
         elif g.wait == 'hand':
             self.total = DELAY['showdown' if g.result['showdown'] else 'fold']
+            if g.result['squid'] and g.result['squid']['settle']:
+                self.total += 4                              # 留时间看鱿鱼结算
         else:
             self.total = 0
         self.deadline = time.monotonic() + self.total
@@ -193,7 +195,7 @@ class Table:
         g.players = [p for p in g.players if p is host or not (everyone or p.bot)]
         self.tidy_bots()
         if everyone:
-            g.hand_no, g.button, self.configured = 0, -1, False
+            g.hand_no, g.button, self.configured, g.squid = 0, -1, False, None
             host.chips = host.buy_in = g.config['stack']
             host.sit_out = False
         self.add_log('房主终止了牌局，' + ('已清空牌桌' if everyone else '已移除所有电脑，未打完的一局退回筹码'))

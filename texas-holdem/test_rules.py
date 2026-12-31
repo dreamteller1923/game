@@ -153,6 +153,84 @@ class Rules(unittest.TestCase):
         g.set_config(base)
         self.assertIs(g.config['drama'], False)
 
+    def squid_game(self, n, chips=2000):
+        g, *players = setup([chips] * n)
+        g.config['squid'] = True
+        return g, players
+
+    def win(self, g, winner):
+        """让 winner 赢下一局（其他人都弃牌）。"""
+        g.start_hand()
+        while g.wait != 'hand':
+            p = g.get(g.turn)
+            g.act(p.id, 'fold' if p is not winner else 'check' if g.legal(p.id)['canCheck'] else 'call')
+
+    def test_squid_scale(self):
+        self.assertEqual([engine.squid_worth(k) for k in range(6)], [0, 1, 3, 7, 11, 15])
+        unit = lambda sb, stack: engine.squid_unit({'sb': sb, 'stack': stack})
+        self.assertEqual([unit(10, 2000), unit(25, 5000), unit(500, 2000), unit(1, 4)], [40, 100, 40, 1])
+
+    def test_squid_round(self):
+        g, (a, b, c, d) = self.squid_game(4)
+        self.win(g, a)
+        self.assertEqual((g.view(a.id)['squid'], g.result['squid']), ({'unit': 40, 'left': 2, 'total': 3}, {'winner': 'P0', 'settle': None}))
+        g.advance()
+        self.win(g, a)
+        g.advance()
+        late = g.join('晚到')                             # 中途入座，本轮不参加
+        self.win(g, late)
+        self.assertIsNone(g.result['squid']['winner'])
+        self.assertIsNone(next(p for p in g.view(a.id)['players'] if p['id'] == late.id)['squids'])
+        g.advance()
+        g.start_hand()
+        while g.wait != 'hand':
+            p = g.get(g.turn)
+            g.act(p.id, 'fold' if p is not b else 'check' if g.legal(p.id)['canCheck'] else 'call')
+        # a 两只值 3 份，b 一只值 1 份：c、d 各赔 4 份
+        self.assertEqual(g.result['squid']['settle'], [{'name': 'P2', 'paid': 160}, {'name': 'P3', 'paid': 160}])
+        self.assertEqual(sum(p.chips for p in g.players), 2000 * 5)
+        self.assertEqual(g.view(a.id)['squid']['left'], 0)
+        g.advance()
+        g.start_hand()
+        self.assertEqual((g.view(a.id)['squid']['total'], set(g.squid['counts'].values())), (4, {0}))
+
+    def test_squid_payment_split_and_shortage(self):
+        g, (a, b, c, d) = self.squid_game(4)
+        g.squid = {'unit': 40, 'counts': {a.id: 2, b.id: 1, c.id: 0, d.id: 0}, 'done': False}
+        c.chips = 101
+        d.chips = 0
+        g.squid_settle()
+        self.assertEqual([a.chips, b.chips, c.chips, d.chips], [2075, 2026, 0, 0])
+
+    def test_squid_leaver_and_split_pot(self):
+        g, (a, b, c) = self.squid_game(3)
+        self.win(g, a)
+        g.advance()
+        g.leave(c.id)                                    # 只剩两人，本轮鱿鱼已够，开局前结算
+        g.start_hand()
+        self.assertEqual((a.chips + a.total) - (b.chips + b.total) >= 80, True)
+        self.assertEqual(g.squid['counts'], {a.id: 0, b.id: 0})
+        g, p0, p1 = setup([1000, 1000], '2s 2h 3d 3c 5h Ac Kd Qd 9c Js 4c Ts')
+        g.config['squid'] = True
+        g.start_hand()
+        g.act(p0.id, 'raise', 1000)
+        g.act(p1.id, 'call')
+        while g.wait == 'street':
+            g.advance()
+        self.assertEqual(len(g.result['winners']), 2)
+        self.assertEqual((g.result['squid'], g.squid_left()), ({'winner': None, 'settle': None}, 1))
+
+    def test_squid_off_and_value(self):
+        g, (a, b, c) = self.squid_game(3)
+        g.start_hand()
+        # 剩 2 只、三人都没有：stay = 2/3，多收 2 份，免赔 2.5 份
+        self.assertEqual(g.bot_view(a.id)['squidValue'], round(40 * (2 / 3) * 4.5))
+        g.abort()
+        g.set_config({'sb': 10, 'bb': 20, 'stack': 2000, 'seconds': 30})
+        self.assertIsNone(g.view(a.id)['squid'])
+        g.start_hand()
+        self.assertEqual((g.bot_view(a.id)['squidValue'], g.squid), (0, None))
+
     def test_everyone_folds(self):
         g, p0, p1, p2 = setup([1000] * 3)
         g.start_hand()

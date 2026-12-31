@@ -34,6 +34,9 @@ header { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; padd
 #pot { font-size: 17px; font-weight: 700; margin-bottom: 8px; min-height: 25px; font-variant-numeric: tabular-nums; }
 #board { display: flex; gap: 6px; justify-content: center; }
 #msg { margin-top: 10px; min-height: 28px; max-width: 420px; margin-inline: auto; color: var(--gold); font-size: 19px; font-weight: 700; }
+.squids { font-size: .85em; white-space: nowrap; }
+.squids.none { opacity: .5; filter: grayscale(1); }
+#msg small { display: block; color: var(--text); font-size: 14px; font-weight: 400; }
 #msg:not(:empty) { width: fit-content; padding: 3px 14px; border-radius: 16px; background: #0d1117e6; }
 #lobby button { pointer-events: auto; }
 #lobby p { margin-bottom: 12px; font-variant-numeric: tabular-nums; }
@@ -129,6 +132,7 @@ dialog .row { margin-top: 18px; justify-content: flex-end; }
 .choices button { padding: 11px; font-weight: 700; white-space: normal; }
 .choices small { display: block; font-weight: 400; color: var(--dim); }
 .danger { background: #6b2c26; border-color: #97443b; } .choices .danger small { color: #f0c9c4; }
+dialog .check + .check { margin-top: 8px; }
 dialog .check { display: flex; gap: 11px; align-items: center; margin-top: 16px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 9px; cursor: pointer; font-size: 13px; }
 .check input { width: 21px; height: 21px; flex: none; accent-color: var(--gold); }
 .check b { display: block; font-size: 15px; color: var(--text); }
@@ -236,6 +240,7 @@ dialog .check { display: flex; gap: 11px; align-items: center; margin-top: 16px;
       <label>思考时间（秒）<input name="seconds" type="number" min="10" max="300" required></label>
     </div>
     <label class="check"><input name="drama" type="checkbox"><span><b>戏剧化模式</b>随机几局里大牌和对撞大增，对每个人机会均等</span></label>
+    <label class="check"><input name="squid" type="checkbox"><span><b>鱿鱼模式</b>赢一局拿一只，发完后没拿到的人要赔钱<span id="squidHint"></span></span></label>
     <div class="row"><button type="button" id="cfgCancel">取消</button><button class="main">完成设置</button></div>
   </form>
 </dialog>
@@ -354,7 +359,7 @@ function render() {
   $('joinInfo').textContent = `盲注 ${S.config.sb}/${S.config.bb} · 初始筹码 ${num(S.config.stack)} · 已有 ${S.players.length} 人`;
 
   // 顶栏
-  $('info').innerHTML = `<b>盲注 ${S.config.sb}/${S.config.bb}</b>${S.handNo ? `第 ${S.handNo} 局` : ''}${S.config.drama ? '<em>戏剧化模式</em>' : ''}`;
+  $('info').innerHTML = `<b>盲注 ${S.config.sb}/${S.config.bb}</b>${S.handNo ? `第 ${S.handNo} 局` : ''}${S.config.drama ? '<em>戏剧化</em>' : ''}${S.squid ? `<em title="每份罚金 ${num(S.squid.unit)}">🦑 剩 ${S.squid.left}/${S.squid.total}</em>` : ''}`;
   $('run').hidden = !isHost || !(live || S.running);
   $('run').textContent = S.running ? '暂停' : '继续';
   $('run').className = S.running ? '' : 'main';
@@ -370,7 +375,7 @@ function render() {
   $('start').disabled = !S.configured || readyCount() < 2;
   $('start').textContent = S.handNo ? '继续游戏' : '开始游戏';
   $('lobbyInfo').innerHTML = S.configured
-    ? `<b>盲注 ${num(S.config.sb)} / ${num(S.config.bb)}</b>初始筹码 ${num(S.config.stack)} · 思考 ${S.config.seconds} 秒${S.config.drama ? ' · 戏剧化' : ''}`
+    ? `<b>盲注 ${num(S.config.sb)} / ${num(S.config.bb)}</b>初始筹码 ${num(S.config.stack)} · 思考 ${S.config.seconds} 秒${S.config.drama ? ' · 戏剧化' : ''}${S.config.squid ? ' · 鱿鱼' : ''}`
     : isHost ? '<b>先完成牌桌设置</b>设置好后才能开始' : '<b>房主正在设置牌桌</b>';
   if (isHost && lobby && !S.configured && !askedConfig) openConfig();
   $('sit').hidden = !watching && !me;
@@ -388,6 +393,12 @@ function render() {
   $('msg').textContent = S.result
     ? S.result.winners.map((w) => `${w.name} 赢得 ${num(w.amount)}${w.hand ? '（' + w.hand + '）' : ''}`).join('，')
     : S.runout ? '全下，发完剩余公共牌' : '';
+  const sq = S.result && S.result.squid;
+  if (sq && (sq.winner || sq.settle)) {
+    const line = document.createElement('small');
+    line.textContent = sq.settle ? '🦑 发完，' + sq.settle.map((l) => `${l.name} 赔 ${num(l.paid)}`).join('，') : `${sq.winner} 拿到一只 🦑`;
+    $('msg').append(line);
+  }
 
   // 座位：自己固定在正下方，其余按顺时针排列
   const n = S.players.length, base = me ? S.players.indexOf(me) : 0;
@@ -404,13 +415,14 @@ function render() {
     if (p.leaving && !(p.bot && p.inHand && !p.folded)) last = '已离开'; else if (!p.connected) last = '掉线'; else if (p.sitOut && !p.inHand) last = '暂离';
     if (!last && !live) last = p.net === 0 ? '' : `盈亏 ${p.net > 0 ? '+' : ''}${num(p.net)}`;
     const hole = p.hole.map((c, k) => cardHtml(c, p.id + k + (c ? 'f' : 'b'), win && p.shown ? win : null)).join('');
+    const squids = p.squids == null ? '' : ` <span class="squids${p.squids ? '' : ' none'}">🦑${p.squids}</span>`;
     const inPlate = narrow && rank && p.id !== S.me; // 小屏空间不够，别人的牌型写在名牌里
     const tags = `<div class="tags">${p.button ? '<div class="tag d" title="庄家">庄</div>' : '<i></i>'}${p.blind ? `<div class="tag">${p.blind}</div>` : ''}</div>`;
     const timer = p.id === S.turn ? `<div class="time" style="animation-duration:${S.total}ms;animation-delay:${S.left - S.total}ms"></div>` : '';
     return `<div class="${cls}" style="left:${x}%;top:${y}%">
       <div class="hole">${hole}${p.id === S.me ? '' : tags}</div>
       <div class="plate">${isHost && p.id !== S.me && !p.leaving ? `<button class="kick" data-kick="${p.id}" title="请离" aria-label="请离 ${esc(p.name)}">×</button>` : ''}
-        <div class="name">${p.id === S.host ? '<span title="房主">★</span> ' : ''}${p.bot ? '<span class="bot">电脑</span> ' : ''}${esc(p.name)}</div><div class="chips">${num(p.chips)}</div><div class="last">${inPlate ? `<span class="rank">${rank}</span>` : esc(last)}</div>${timer}</div>
+        <div class="name">${p.id === S.me && squids ? squids + ' ' : ''}${p.id === S.host ? '<span title="房主">★</span> ' : ''}${p.bot ? '<span class="bot">电脑</span> ' : ''}${esc(p.name)}</div><div class="chips">${num(p.chips)}${p.id === S.me ? '' : squids}</div><div class="last">${inPlate ? `<span class="rank">${rank}</span>` : esc(last)}</div>${timer}</div>
       ${p.id === S.me ? tags : ''}
       <div class="pills">${rank && !inPlate ? `<div class="rank">${rank}</div>` : ''}${p.bet ? `<div class="bet"><small>已下</small> ${num(p.bet)}</div>` : ''}</div>
     </div>`;
@@ -448,7 +460,7 @@ function renderAdvice() {
       : act === 'call' ? `只需 ${pct(r.odds)} 胜率，期望 ${ev(r.value)}`
       : act === 'check' ? (r.win > r.fair ? '下注的期望不比过牌高' : `低于平均胜率 ${pct(r.fair)}，不宜下注`)
       : `期望 ${ev(r.value)}，${S.legal.canCheck ? '过牌' : '跟注'}为 ${ev(r.passive)}`;
-    html += `<div>建议 <b>${label}</b>${size}</div><span>${why}${S.config.drama ? '（戏剧化模式下仅供参考）' : ''}</span>`;
+    html += `<div>建议 <b>${label}</b>${size}</div><span>${why}${r.squid ? `，已计入鱿鱼约 ${num(r.squid)}` : ''}${S.config.drama ? '（戏剧化模式下仅供参考）' : ''}</span>`;
   } else html += `<span>对 ${r.opponents} 名对手的随机底牌</span>`;
   $('advice').innerHTML = html;
 }
@@ -609,14 +621,20 @@ function openConfig() {
     const el = $('cfgForm').elements[k];
     if (el.type === 'checkbox') el.checked = S.config[k]; else el.value = S.config[k];
   }
+  squidHint();
   if (!$('cfgDlg').open) $('cfgDlg').showModal();
 }
 $('cfg').onclick = openConfig;
+function squidHint() { // 与服务端 squid_unit 相同：初始筹码的 2%，取小盲的整数倍
+  const f = $('cfgForm').elements, raw = f.stack.value * 0.02, sb = +f.sb.value || 1;
+  $('squidHint').textContent = `，每份罚金 ${num(Math.max(1, Math.round(raw / sb) * sb || Math.round(raw)))}`;
+}
+$('cfgForm').addEventListener('input', squidHint);
 $('cfgCancel').onclick = () => $('cfgDlg').close();
 $('cfgForm').onsubmit = async (e) => {
   e.preventDefault();
   const config = Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, +v]));
-  config.drama = e.target.elements.drama.checked;
+  for (const k of ['drama', 'squid']) config[k] = e.target.elements[k].checked;
   if (await send('config', { config })) $('cfgDlg').close();
 };
 addEventListener('resize', () => S && render());
