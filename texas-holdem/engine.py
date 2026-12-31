@@ -97,6 +97,7 @@ def evaluate(cards):
 
 
 # ---- 戏剧化模式 ----
+DRAMA_CHANCE = 1 / 3                         # 开启后每局有多大概率提高牌型；不告诉玩家是哪一局
 DRAMA_SCORE = [0, 0, 1, 3, 5, 6, 10, 20, 35, 50]     # 与 HAND_NAMES 对应
 
 
@@ -257,7 +258,8 @@ class Game:
             return False
         self.reset_table()
         self.hand_no += 1
-        self.deck = dramatic_deck(self.make_deck, len(players)) if self.config['drama'] else self.make_deck()
+        drama = self.config['drama'] and random.random() < DRAMA_CHANCE
+        self.deck = dramatic_deck(self.make_deck, len(players)) if drama else self.make_deck()
         self.button = self.after(self.button, players)[0].seat
         ring = self.after(self.button, players)      # 小盲在首位，庄家在末位
         for p in players:

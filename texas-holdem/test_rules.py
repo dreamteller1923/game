@@ -1,7 +1,9 @@
 import json
 import random
 import unittest
+from unittest import mock
 
+import engine
 from engine import DECK, Game, GameError, evaluate, strength
 
 
@@ -125,9 +127,22 @@ class Rules(unittest.TestCase):
                     for i, v in enumerate(values):
                         wins[i] += v == max(values)
                 return big / 1500 / n, wins
-            normal, drama = play(False), play(True)
+            with mock.patch.object(engine, 'DRAMA_CHANCE', 1):
+                normal, drama = play(False), play(True)
             self.assertGreater(drama[0], normal[0] * 2.5)
             self.assertLess(max(drama[1]) / min(drama[1]), 1.35)       # 不偏向任何座位
+
+    def test_drama_only_in_random_hands(self):
+        with mock.patch.object(engine, 'dramatic_deck', wraps=engine.dramatic_deck) as spy:
+            for drama, low, high in ((False, 0, 0), (True, 225, 375)):
+                g, *_ = setup([1000, 1000])
+                g.config['drama'] = drama
+                for _ in range(900):
+                    g.start_hand()
+                    g.act(g.turn, 'fold')
+                    g.advance()
+                self.assertTrue(low <= spy.call_count <= high, spy.call_count)
+            self.assertNotIn('drama', {k for k in g.view(g.players[0].id) if k != 'config'})
 
     def test_drama_config(self):
         g, *_ = setup([1000, 1000])
